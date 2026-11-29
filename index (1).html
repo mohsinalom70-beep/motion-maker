@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>মোশন মেকার</title>
+<style>
+:root{--bg:#10131a;--card:#1a1f2b;--line:#2b3244;--tx:#e9ecf3;--mu:#97a0b5;--ac:#4cc9f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 "Noto Sans Bengali","Hind Siliguri","Kalpurush",sans-serif;padding:12px;max-width:760px;margin-inline:auto}
+h1{font-size:20px;margin:4px 0 12px}
+h2{font-size:16px;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+textarea,input,select{width:100%;background:#0d1017;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
+textarea{min-height:90px}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+button{background:var(--ac);color:#04202b;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-weight:600}
+button.g{background:#2b3244;color:var(--tx)}
+canvas{width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;display:block}
+.sc{border-top:1px solid var(--line);padding:8px 0}
+.sc textarea{min-height:56px}
+small,.mu{color:var(--mu)}
+#bar{height:6px;background:#0d1017;border-radius:3px;margin:8px 0;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--ac)}
+details.fd summary{cursor:pointer;font-weight:700;font-size:16px;list-style:none}
+details.fd summary::-webkit-details-marker{display:none}
+details.fd summary::before{content:"📁 "}
+details.fd[open] summary::before{content:"📂 "}
+#scr{min-height:200px;margin-top:8px}
+.chk{display:flex;align-items:center;gap:8px;margin:6px 0}.chk input{width:auto}
+a.ln{color:var(--ac)}
+#tapBtn{padding:20px 12px;font-size:18px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<h1>মোশন মেকার</h1>
+
+<section>
+<h2>১. prompt বানান</h2>
+<textarea id="topic" placeholder="বিষয় বা script লিখুন"></textarea>
+<div class="row">
+<select id="look"><option value="info">তথ্যমূলক</option><option value="story">গল্প</option><option value="horror">ভুতের কাহিনি</option></select>
+<input id="mins" type="number" min="1" max="15" value="6" aria-label="মিনিট">
+<input id="parts" type="number" min="1" max="12" value="6" aria-label="অংশ">
+</div>
+<small>ধরন · মোট মিনিট · কয় অংশে ভাগ হবে</small>
+<div class="row"><button id="mk">prompt বানান</button></div>
+<div id="pl"></div>
+</section>
+
+<section>
+<h2>২. Claude-এর উত্তর paste করুন</h2>
+<textarea id="js" placeholder='{"scenes":[{"text":"...","sub":"...","dur":6}]}'></textarea>
+<div class="row"><button id="add">scene যোগ করুন</button><button class="g" id="demo">নমুনা</button><button class="g" id="clr">সব মুছুন</button></div>
+<p class="mu" id="info">০টা scene</p>
+</section>
+
+<section>
+<h2>৩. দেখুন ও export করুন</h2>
+<canvas id="c" width="1280" height="720"></canvas>
+<div id="bar"><i></i></div>
+<div class="row"><button id="play">চালান</button><button class="g" id="rst">শুরুতে</button></div>
+<label class="mu">voice বা MP3 (ঐচ্ছিক)</label>
+<input id="aud" type="file" accept="audio/*">
+<small id="aInfo" class="mu">ভয়েস আপলোড হয়নি</small>
+<div class="row"><button id="fit">অটো মেলান</button><button class="g" id="tap">ট্যাপ করে মেলান</button></div>
+<small>অটো: লেখার দৈর্ঘ্য ধরে সব scene-এর সময় ভয়েসের সমান করে দেয়। ট্যাপ: ভয়েস শুনতে শুনতে প্রতিটা লাইন শুরুর সময় বোতাম চাপলে একদম নিখুঁত মেলে।</small>
+<div id="tapBox" hidden style="margin-top:8px;border:1px solid var(--ac);border-radius:8px;padding:8px">
+<div id="tapNext" class="mu"></div>
+<div class="row"><button id="tapBtn">পরের scene ▶</button><button class="g" id="tapX">বাতিল</button></div>
+</div>
+<label class="mu">export ফরম্যাট</label>
+<select id="vf"><option value="mp4">MP4 (সব জায়গায় চলে)</option><option value="webm">WebM (ভয়েস নিশ্চিত, MP4-এ ভয়েস না এলে এটা নিন)</option></select>
+<div class="row"><button id="rec">ভিডিও export (রেকর্ড হবে)</button></div>
+<div class="row"><button id="dl" hidden>⬇ গ্যালারিতে সেভ</button></div>
+<div class="row"><button class="g" id="dl2" hidden>↗ শেয়ার করুন</button></div>
+<small>export চলার সময় স্ক্রিন চালু রাখুন। ভিডিওর সমান সময় লাগবে।</small>
+</section>
+
+<section>
+<details class="fd" open>
+<summary>স্ক্রিপ্ট ফোল্ডার</summary>
+<p class="mu" style="margin:6px 0">ভিডিওর সব লেখা থেকে voice-এর script নিজে নিজে তৈরি হয়। কপি করে <a class="ln" href="https://play.cartesia.ai" target="_blank" rel="noopener">Cartesia</a>-তে paste করে voice বানান, তারপর MP3 উপরে আপলোড করুন।</p>
+<label class="chk"><input type="checkbox" id="sOpt" checked> ছোট লেখাও (sub) script-এ রাখুন</label>
+<select id="sFmt"><option value="p">প্রতি scene আলাদা অনুচ্ছেদে</option><option value="l">প্রতি scene নতুন লাইনে</option><option value="s">সব এক অনুচ্ছেদে</option></select>
+<textarea id="scr" placeholder="scene যোগ করলে script এখানে আসবে"></textarea>
+<small id="scInfo">০ অক্ষর</small>
+<div class="row"><button id="scCopy">script কপি করুন</button><button class="g" id="scDl">.txt ডাউনলোড</button><button class="g" id="scRe">আবার তৈরি করুন</button></div>
+</details>
+</section>
+
+<section>
+<h2>scene তালিকা</h2>
+<div id="list"></div>
+</section>
+
+<script>
+const W=1280,H=720,C=document.getElementById('c'),X=C.getContext('2d'),$=id=>document.getElementById(id);
+const FONT='"Noto Sans Bengali","Hind Siliguri","Kalpurush",sans-serif';
+let exporting=false,expT0=0,expSrc=null,expAudio=false;
+let scenes=[],t=0,playing=false,last=0,rec=null,chunks=[],actx=null,adest=null,asrc=null;
+const audio=new Audio();
+const total=()=>scenes.reduce((a,s)=>a+s.dur,0);
+
+// ---------- prompt ----------
+const LOOKN={info:'তথ্যমূলক ভিডিও',story:'গল্পের ভিডিও',horror:'ভুতের কাহিনির ভিডিও'};
+$('mk').onclick=()=>{
+  const topic=$('topic').value.trim(),look=$('look').value,m=+$('mins').value||6,n=Math.max(1,+$('parts').value||6);
+  if(!topic){alert('আগে বিষয় লিখুন');return}
+  const per=Math.round(m*60/n),cnt=Math.max(3,Math.round(per/6));
+  $('pl').innerHTML='';
+  for(let i=1;i<=n;i++){
+    const p=`তুমি একজন ভিডিও পরিচালক। বিষয়/script: ${topic}\nধরন: ${LOOKN[look]}।\nমোট ভিডিও প্রায় ${m} মিনিট, ${n} অংশে ভাগ। এখন লিখতে হবে ${i}/${n} নম্বর অংশ${i>1?' (আগের অংশের পর থেকে গল্প/তথ্য চালিয়ে যাও)':''}${i==n?'। এটাই শেষ অংশ, ভালো একটা সমাপ্তি দাও':''}।\nএই অংশে প্রায় ${cnt}টা scene দাও, প্রতিটা ৫-৮ সেকেন্ডের, মোট প্রায় ${per} সেকেন্ড।\nশুধু JSON দাও, আর কিছু না। ফরম্যাট:\n{"scenes":[{"text":"বড় লেখা (১ লাইন, সর্বোচ্চ ১২ শব্দ)","sub":"ছোট লেখা (ঐচ্ছিক)","dur":6}]}\nসব লেখা বাংলায়।`;
+    const d=document.createElement('div');d.className='row';
+    d.innerHTML=`<button class="g">অংশ ${i} কপি করুন</button>`;
+    d.firstChild.onclick=async e=>{try{await navigator.clipboard.writeText(p);e.target.textContent='কপি হয়েছে ✓'}catch(_){prompt('কপি করুন',p)}};
+    $('pl').appendChild(d);
+  }
+};
+
+// ---------- scenes ----------
+function parse(txt){
+  const a=txt.indexOf('{'),b=txt.lastIndexOf('}'),a2=txt.indexOf('['),b2=txt.lastIndexOf(']');
+  let o;
+  try{o=JSON.parse(txt.slice(a,b+1))}catch(_){try{o=JSON.parse(txt.slice(a2,b2+1))}catch(e){return null}}
+  const arr=Array.isArray(o)?o:o.scenes;
+  return Array.isArray(arr)?arr:null;
+}
+$('add').onclick=()=>{
+  const arr=parse($('js').value);
+  if(!arr){alert('JSON ঠিক নেই। Claude-এর পুরো উত্তরটা paste করুন।');return}
+  arr.forEach(s=>scenes.push({text:String(s.text||''),sub:String(s.sub||''),dur:Math.max(2,Math.min(20,+s.dur||6)),look:s.look&&LOOKN[s.look]?s.look:$('look').value}));
+  $('js').value='';refresh();
+};
+$('demo').onclick=()=>{
+  const k=$('look').value;
+  const d={info:[['বাংলাদেশের নদী','প্রায় ৭০০টি নদী আছে'],['নদীই প্রাণ','কৃষি, মাছ আর যাতায়াতের ভরসা']],
+  story:[['এক গ্রামে ছিল এক বৃদ্ধ','বটগাছের নিচে রোজ বসতেন'],['একদিন হঠাৎ…','গাছের ডালে কিছু একটা নড়ে উঠল']],
+  horror:[['রাত তখন ১২টা','চারদিক নিস্তব্ধ'],['দরজায় কে যেন টোকা দিল','কিন্তু বাইরে কেউ নেই']]}[k];
+  d.forEach(x=>scenes.push({text:x[0],sub:x[1],dur:5,look:k}));refresh();
+};
+$('clr').onclick=()=>{if(confirm('সব scene মুছবেন?')){scenes=[];t=0;refresh()}};
+function refresh(){
+  const L=$('list');L.innerHTML='';
+  scenes.forEach((s,i)=>{
+    const d=document.createElement('div');d.className='sc';
+    d.innerHTML=`<div class="row"><select>${Object.keys(LOOKN).map(k=>`<option value="${k}" ${k==s.look?'selected':''}>${LOOKN[k]}</option>`).join('')}</select><input type="number" min="0.5" max="120" step="0.1" value="${s.dur}"><button class="g">মুছুন</button></div><textarea>${s.text.replace(/</g,'&lt;')}</textarea><input value="${s.sub.replace(/"/g,'&quot;')}">`;
+    const [sel,du,del]=d.querySelectorAll('select,input,button'),[ta]=d.querySelectorAll('textarea'),sub=d.querySelectorAll('input')[1];
+    sel.onchange=()=>s.look=sel.value;du.onchange=()=>{s.dur=Math.max(.5,+du.value||6);upd()};
+    ta.oninput=()=>{s.text=ta.value;genScript()};sub.oninput=()=>{s.sub=sub.value;genScript()};
+    del.onclick=()=>{scenes.splice(i,1);refresh()};
+    L.appendChild(d);
+  });upd();genScript();draw();
+}
+
+// ---------- script folder (voice) ----------
+let scrDirty=false;
+const endP=s=>/[।?!…\.]$/.test(s)?s:s+'।';
+function buildScript(){
+  const inc=$('sOpt').checked,f=$('sFmt').value;
+  const parts=scenes.map(s=>{
+    const a=s.text.trim(),b=inc?s.sub.trim():'';
+    return [a&&endP(a),b&&endP(b)].filter(Boolean).join(' ');
+  }).filter(Boolean);
+  return parts.join(f==='p'?'\n\n':f==='l'?'\n':' ');
+}
+function genScript(force){
+  if(scrDirty&&!force)return;
+  if(force)scrDirty=false;
+  $('scr').value=buildScript();scrInfo();
+}
+function scrInfo(){$('scInfo').textContent=`${[...$('scr').value].length} অক্ষর`+(scrDirty?' · হাতে বদলানো হয়েছে':'')}
+$('scr').oninput=()=>{scrDirty=true;scrInfo()};
+$('sOpt').onchange=()=>genScript(true);
+$('sFmt').onchange=()=>genScript(true);
+$('scRe').onclick=()=>genScript(true);
+$('scCopy').onclick=async e=>{
+  const v=$('scr').value;if(!v.trim()){alert('আগে scene যোগ করুন');return}
+  try{await navigator.clipboard.writeText(v)}catch(_){$('scr').select();document.execCommand('copy')}
+  e.target.textContent='কপি হয়েছে ✓';setTimeout(()=>e.target.textContent='script কপি করুন',1800);
+};
+$('scDl').onclick=()=>{
+  const v=$('scr').value;if(!v.trim()){alert('আগে scene যোগ করুন');return}
+  saveFile(new Blob([v],{type:'text/plain;charset=utf-8'}),'script.txt');
+};
+function upd(){const T=total();$('info').textContent=`${scenes.length}টা scene · ${Math.floor(T/60)} মিনিট ${Math.round(T%60)} সেকেন্ড`;aInfo()}
+
+// ---------- drawing ----------
+function wrap(txt,maxW){
+  const w=txt.split(/\s+/),out=[];let l='';
+  for(const x of w){const tt=l?l+' '+x:x;if(X.measureText(tt).width>maxW&&l){out.push(l);l=x}else l=tt}
+  if(l)out.push(l);return out;
+}
+function seed(n){const x=Math.sin(n*127.1)*43758.5453;return x-Math.floor(x)}
+function bg(look,lt,gt){
+  if(look==='info'){
+    const g=X.createLinearGradient(0,0,W,H);g.addColorStop(0,'#0a2a5e');g.addColorStop(1,'#050b1f');X.fillStyle=g;X.fillRect(0,0,W,H);
+    X.strokeStyle='rgba(76,201,240,.12)';X.lineWidth=2;
+    for(let i=0;i<8;i++){const x=((i*190+gt*30)%(W+200))-100;X.beginPath();X.moveTo(x,0);X.lineTo(x-220,H);X.stroke()}
+  }else if(look==='story'){
+    const g=X.createRadialGradient(W/2,H/2,100,W/2,H/2,H);g.addColorStop(0,'#4a3320');g.addColorStop(1,'#140c06');X.fillStyle=g;X.fillRect(0,0,W,H);
+    for(let i=0;i<30;i++){const x=seed(i)*W,y=(seed(i+50)*H-gt*12*(1+seed(i+9)))%H;X.fillStyle='rgba(255,210,140,.18)';X.beginPath();X.arc(x,(y+H)%H,1.5+seed(i+3)*2,0,7);X.fill()}
+  }else{
+    X.fillStyle='#050000';X.fillRect(0,0,W,H);
+    const g=X.createRadialGradient(W/2,H*.6,50,W/2,H*.6,H);g.addColorStop(0,'rgba(120,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,0)');X.fillStyle=g;X.fillRect(0,0,W,H);
+    for(let i=0;i<7;i++){const x=((seed(i)*W+gt*(15+i*4))%(W+400))-200,y=seed(i+20)*H;const f=X.createRadialGradient(x,y,10,x,y,220);f.addColorStop(0,'rgba(200,200,200,.07)');f.addColorStop(1,'rgba(200,200,200,0)');X.fillStyle=f;X.fillRect(x-220,y-220,440,440)}
+  }
+}
+function draw(){
+  X.clearRect(0,0,W,H);
+  if(!scenes.length){X.fillStyle='#10131a';X.fillRect(0,0,W,H);X.fillStyle='#97a0b5';X.font=`32px ${FONT}`;X.textAlign='center';X.fillText('scene যোগ করুন',W/2,H/2);return}
+  let acc=0,s=scenes[scenes.length-1],lt=0;
+  for(const q of scenes){if(t<acc+q.dur){s=q;lt=t-acc;break}acc+=q.dur;lt=q.dur}
+  if(tapMode){s=scenes[tapIdx];lt=Math.max(0,audio.currentTime-tapStarts[tapIdx])}
+  const look=s.look,dd=tapMode?1e9:s.dur,fade=Math.min(1,lt/.6)*Math.min(1,(dd-lt)/.5);
+  bg(look,lt,t);
+  let txt=s.text,off=0,col='#fff',sh=0;
+  if(look==='info'){off=(1-Math.min(1,lt/.7))*40;X.fillStyle='#4cc9f0';X.fillRect(120,H/2-150,Math.min(1,lt/.8)*140,8)}
+  if(look==='story'){col='#f5e6c8';txt=[...s.text].slice(0,Math.floor(lt*16)+1).join('')}
+  if(look==='horror'){col='#ececec';sh=lt<.8||Math.sin(t*37)>.93?6:1;if(Math.sin(t*23)>.96)X.globalAlpha=.4}
+  X.save();X.globalAlpha=Math.min(X.globalAlpha,1)*fade;
+  X.translate((seed(t*30)-.5)*sh,off+(seed(t*31+1)-.5)*sh);
+  X.textAlign=look==='info'?'left':'center';X.textBaseline='middle';X.fillStyle=col;
+  const fs=64,x0=look==='info'?120:W/2;X.font=`700 ${fs}px ${FONT}`;
+  if(look==='horror'){X.shadowColor='#b00000';X.shadowBlur=24}
+  const lines=wrap(txt,W-260),y0=H/2-(lines.length-1)*fs*.6;
+  lines.forEach((l,i)=>X.fillText(l,x0,y0+i*fs*1.25));
+  X.shadowBlur=0;
+  if(s.sub){X.font=`400 34px ${FONT}`;X.fillStyle=look==='info'?'#9fd8ef':look==='story'?'#d6b98a':'#a33';
+    X.fillText(s.sub,x0,y0+lines.length*fs*1.25+30)}
+  X.restore();X.globalAlpha=1;
+  $('bar').firstChild.style.width=(total()?Math.min(100,t/total()*100):0)+'%';
+}
+
+// ---------- playback ----------
+function loop(now){
+  if(!playing)return;
+  // voice থাকলে voice-এর সময়ই মূল ঘড়ি, তাই কখনো আলাদা হয়ে যাবে না
+  if(exporting&&expAudio)t=actx.currentTime-expT0;else if(audio.src&&!exporting&&!audio.paused&&!audio.ended&&audio.readyState>2)t=audio.currentTime;else t+=(now-last)/1000;
+  last=now;
+  if(t>=total()){t=total();stop();draw();if(rec)finish();return}
+  draw();requestAnimationFrame(loop);
+}
+function start(){
+  if(!scenes.length||tapMode)return;
+  if(t>=total())t=0;
+  playing=true;last=performance.now();$('play').textContent='থামান';
+  if(audio.src&&!exporting){audio.currentTime=t;audio.play().catch(()=>{})}
+  requestAnimationFrame(loop);
+}
+function stop(){playing=false;$('play').textContent='চালান';audio.pause()}
+$('play').onclick=()=>playing?stop():start();
+$('rst').onclick=()=>{stop();t=0;draw()};
+let aDur=0,tapMode=false,tapIdx=0,tapStarts=[];
+const fmt=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');
+function aInfo(){
+  $('aInfo').textContent=aDur?`ভয়েস ${fmt(aDur)} · ভিডিও ${fmt(total())}`+(Math.abs(aDur-total())>1?' · মিলছে না, নিচের বোতামে মেলান':' · সময় মিলেছে ✓'):'ভয়েস আপলোড হয়নি';
+}
+$('aud').onchange=e=>{const f=e.target.files[0];if(f){aDur=0;audio.src=URL.createObjectURL(f);aInfo()}};
+audio.onloadedmetadata=()=>{aDur=isFinite(audio.duration)?audio.duration:0;aInfo()};
+
+// ---------- অটো মেলান ----------
+$('fit').onclick=()=>{
+  if(!scenes.length){alert('আগে scene যোগ করুন');return}
+  if(!aDur){alert('আগে voice/MP3 আপলোড করুন');return}
+  stop();
+  const inc=$('sOpt').checked;
+  const w=scenes.map(s=>[...(s.text+(inc?s.sub:'')).replace(/\s/g,'')].length+6),S=w.reduce((a,b)=>a+b,0);
+  let acc=0;
+  const d=w.map(x=>{const v=Math.round(aDur*x/S*10)/10;acc+=v;return v});
+  d[d.length-1]=Math.round((d[d.length-1]+aDur-acc)*10)/10;
+  d.forEach((v,i)=>scenes[i].dur=Math.max(.5,v));
+  t=0;refresh();
+};
+
+// ---------- ট্যাপ করে মেলান ----------
+function tapLoop(){if(!tapMode)return;t=audio.currentTime;draw();requestAnimationFrame(tapLoop)}
+function tapUI(){
+  const n=scenes[tapIdx+1];
+  $('tapNext').textContent=n?`scene ${tapIdx+1}/${scenes.length} চলছে। ভয়েস যখন এই লাইন বলা শুরু করবে তখন চাপুন: "${n.text}"`:'শেষ scene চলছে। ভয়েস শেষ হলে নিজে থেকে হিসাব হবে, অথবা এখন চাপুন।';
+  $('tapBtn').textContent=n?'পরের scene ▶':'শেষ ✓';
+}
+function tapEnd(){tapMode=false;audio.pause();$('tapBox').hidden=true}
+$('tap').onclick=()=>{
+  if(!scenes.length){alert('আগে scene যোগ করুন');return}
+  if(!aDur){alert('আগে voice/MP3 আপলোড করুন');return}
+  stop();tapMode=true;tapIdx=0;tapStarts=[0];t=0;
+  $('tapBox').hidden=false;tapUI();
+  audio.currentTime=0;audio.play().catch(()=>{});
+  requestAnimationFrame(tapLoop);
+};
+function tapDone(){
+  const st=tapStarts;
+  const d=scenes.map((s,i)=>{const e=i<st.length-1?st[i+1]:Math.max(aDur,st[i]+.5);return Math.max(.5,Math.round((e-st[i])*10)/10)});
+  tapEnd();d.forEach((v,i)=>scenes[i].dur=v);t=0;refresh();
+}
+$('tapBtn').onclick=()=>{
+  if(!tapMode)return;
+  if(tapIdx>=scenes.length-1){tapDone();return}
+  // ভয়েস শোনার পর হাত চাপতে প্রায় ০.২ সেকেন্ড দেরি হয়, তাই আগে ধরা হয়
+  tapStarts.push(Math.max(tapStarts[tapIdx]+.5,audio.currentTime-.2));
+  tapIdx++;tapUI();
+};
+$('tapX').onclick=()=>{tapEnd();t=0;draw()};
+audio.onended=()=>{
+  if(!tapMode)return;
+  if(tapIdx>=scenes.length-1)tapDone();
+  else{tapEnd();alert('ভয়েস শেষ হয়ে গেছে কিন্তু সব scene চাপা হয়নি। আবার চেষ্টা করুন।');t=0;draw()}
+};
+
+// ---------- export ----------
+// ফাইল সেভ: অ্যান্ড্রয়েডে সরাসরি Documents/MotionMaker ফোল্ডারে, না হলে শেয়ার মেনু; ব্রাউজারে সরাসরি ডাউনলোড
+const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())};
+async function writeBlob(P,blob,path,dir){
+  const CH=3*1024*1024;let first=true;
+  for(let o=0;o<blob.size;o+=CH){
+    const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob.slice(o,o+CH))});
+    if(first){await P.Filesystem.writeFile({path,data:b64,directory:dir,recursive:true});first=false}
+    else await P.Filesystem.appendFile({path,data:b64,directory:dir});
+  }
+}
+function plug(cap,n){try{if(cap.Plugins&&cap.Plugins[n])return cap.Plugins[n];return cap.registerPlugin?cap.registerPlugin(n):null}catch(_){return null}}
+async function saveFile(blob,name,share){
+  const cap=window.Capacitor,P=cap&&cap.Plugins;
+  if(cap&&cap.isNativePlatform&&cap.isNativePlatform()&&P&&P.Filesystem){
+    const dot=name.lastIndexOf('.'),fn=name.slice(0,dot)+'-'+stamp()+name.slice(dot);
+    const MS=plug(cap,'MediaSaver');
+    if(!share&&MS&&/^video\//.test(blob.type)){
+      try{
+        try{await P.Filesystem.requestPermissions()}catch(_){}
+        await writeBlob(P,blob,fn,'CACHE');
+        const u=await P.Filesystem.getUri({path:fn,directory:'CACHE'});
+        await MS.saveVideo({path:decodeURIComponent(u.uri.replace(/^file:\/\//,'')),name:fn,mime:/mp4/.test(blob.type)?'video/mp4':'video/webm'});
+        try{await P.Filesystem.deleteFile({path:fn,directory:'CACHE'})}catch(_){}
+        alert('গ্যালারিতে সেভ হয়েছে ✓\nগ্যালারি বা ফটো অ্যাপে Movies → MotionMaker অ্যালবামে ভিডিওটি পাবেন।');
+        return;
+      }catch(e){alert('গ্যালারিতে সেভ করা গেল না, অন্যভাবে চেষ্টা হচ্ছে।\n'+(e&&e.message||e))}
+    }
+    if(!share){
+      try{
+        try{await P.Filesystem.requestPermissions()}catch(_){}
+        await writeBlob(P,blob,'MotionMaker/'+fn,'DOCUMENTS');
+        alert('সেভ হয়েছে ✓\nফোনের Files অ্যাপে Documents → MotionMaker ফোল্ডারে: '+fn);
+        return;
+      }catch(e){alert('সরাসরি সেভ করা গেল না, শেয়ার মেনু খুলছে।\n'+(e&&e.message||e))}
+    }
+    try{
+      await writeBlob(P,blob,fn,'CACHE');
+      const u=await P.Filesystem.getUri({path:fn,directory:'CACHE'});
+      await P.Share.share({title:fn,url:u.uri,dialogTitle:'সেভ বা শেয়ার করুন'});
+    }catch(e){alert('সেভ করা গেল না: '+(e&&e.message||e))}
+    return;
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+}
+let lastVid=null;
+$('rec').onclick=async()=>{
+  if(rec||exporting)return;
+  if(!scenes.length){alert('আগে scene যোগ করুন');return}
+  if(!window.MediaRecorder){alert('এই ব্রাউজারে export চলবে না');return}
+  if(aDur&&Math.abs(aDur-total())>1&&!confirm('ভয়েস ও ভিডিওর সময় মিলছে না। তবুও export করবেন? (আগে "অটো মেলান" চাপা ভালো)'))return;
+  stop();exporting=true;expAudio=false;expSrc=null;
+  const btn=$('rec'),RESET='ভিডিও export (রেকর্ড হবে)';
+  btn.textContent='প্রস্তুত হচ্ছে…';
+  const tracks=[...C.captureStream(30).getVideoTracks()];
+  if(audio.src){
+    try{
+      if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+      await actx.resume();
+      const buf=await actx.decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
+      adest=actx.createMediaStreamDestination();
+      expSrc=actx.createBufferSource();expSrc.buffer=buf;expSrc.connect(adest);
+      tracks.push(...adest.stream.getAudioTracks());expAudio=true;
+    }catch(e){exporting=false;btn.textContent=RESET;alert('ভয়েস প্রস্তুত করা গেল না: '+(e&&e.message||e));return}
+  }
+  const list=$('vf').value==='mp4'
+    ?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4']
+    :['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  const mt=[...list,'video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  chunks=[];
+  try{rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mt,videoBitsPerSecond:6e6,audioBitsPerSecond:128000})}
+  catch(e){exporting=false;rec=null;btn.textContent=RESET;alert('রেকর্ডার চালু হলো না: '+(e&&e.message||e));return}
+  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  rec.onerror=()=>{exporting=false};
+  rec.onstop=()=>{
+    try{expSrc&&expSrc.stop()}catch(_){}
+    exporting=false;
+    const ext=rec.mimeType.includes('mp4')?'mp4':'webm',blob=new Blob(chunks,{type:rec.mimeType});
+    rec=null;btn.textContent=RESET;
+    lastVid={blob,name:'video.'+ext};
+    $('dl').hidden=false;$('dl2').hidden=false;
+    $('dl').textContent='⬇ গ্যালারিতে সেভ ('+ext.toUpperCase()+' · '+(blob.size/1048576).toFixed(1)+' MB · '+(expAudio?'ভয়েস সহ':'ভয়েস ছাড়া')+')';
+    saveFile(blob,lastVid.name);
+  };
+  $('dl').hidden=true;$('dl2').hidden=true;
+  t=0;rec.start(1000);
+  expT0=actx?actx.currentTime:0;
+  if(expSrc)expSrc.start();
+  btn.textContent='রেকর্ড হচ্ছে…';start();
+};
+$('dl').onclick=()=>{if(lastVid)saveFile(lastVid.blob,lastVid.name)};
+$('dl2').onclick=()=>{if(lastVid)saveFile(lastVid.blob,lastVid.name,true)};
+function finish(){setTimeout(()=>rec&&rec.stop(),400)}
+
+refresh();
+</script>
+</body>
+</html>
