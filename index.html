@@ -31,6 +31,17 @@ details.fd[open] summary::before{content:"📂 "}
 a.ln{color:var(--ac)}
 #tapBtn{padding:20px 12px;font-size:18px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:8px 0;max-height:360px;overflow:auto}
+.ftiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.tile{position:relative;background:#0d1017;border:2px solid var(--line);border-radius:8px;padding:4px;cursor:pointer}
+.tile.sel{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+.tile canvas{width:100%;aspect-ratio:16/9;border-radius:5px;display:block}
+.tn{font-size:12px;text-align:center;margin-top:3px;line-height:1.3;color:var(--mu)}
+.tile.sel .tn{color:var(--tx)}
+.xb{position:absolute;top:2px;right:4px;background:#b3261e;color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;font-size:15px}
+.fs{font-size:19px;text-align:center;padding:6px 2px;color:var(--tx);line-height:1.35}
+input[type=color]{padding:2px;height:40px;flex:none!important;width:56px}
+.sc select{font-size:14px}
 </style>
 </head>
 <body>
@@ -45,9 +56,40 @@ a.ln{color:var(--ac)}
 <input id="parts" type="number" min="1" max="12" value="6" aria-label="অংশ">
 </div>
 <small>ধরন · মোট মিনিট · কয় অংশে ভাগ হবে</small>
+<label class="chk"><input type="checkbox" id="autoPick" checked> বিষয় অনুযায়ী Claude ফন্ট ও ব্যাকগ্রাউন্ড বাছুক</label>
+<small>টিক থাকলে prompt-এর ভিতরেই আমার ফন্ট ও ব্যাকগ্রাউন্ডের তালিকা যাবে, Claude প্রতিটা scene-এ মানানসইটা বেছে দেবে। টিক তুলে দিলে নিচের বক্সে আপনার বাছা ডিফল্ট ব্যবহার হবে।</small>
 <div class="row"><button id="mk">prompt বানান</button></div>
 <div id="pl"></div>
 </section>
+
+<section>
+<details class="fd" id="fBox" open>
+<summary>ফন্ট বক্স</summary>
+<p class="mu" style="margin:6px 0">একটা ফন্টে চাপ দিলে সেটা নতুন scene-এর ডিফল্ট হবে। 🌐 চিহ্নিত ফন্ট ইন্টারনেট থেকে প্রথমবার নামে। প্রতিটা scene-এর নিচে আলাদা করে ফন্ট বদলানোও যায়।</p>
+<div class="tiles ftiles" id="fGrid"></div>
+<small id="fSel" class="mu"></small>
+<div class="row"><button class="g" id="fAll">সব scene-এ এই ফন্ট দিন</button><button id="fAdd">+ নিজের ফন্ট যোগ</button></div>
+<input id="fFile" type="file" hidden>
+<small class="mu">নিজের ফন্ট (.ttf / .otf) যোগ করলে সেটা ফোনে সেভ থাকবে, ইন্টারনেট লাগবে না।</small>
+</details>
+</section>
+
+<section>
+<details class="fd" id="bBox" open>
+<summary>ব্যাকগ্রাউন্ড বক্স</summary>
+<p class="mu" style="margin:6px 0">প্যাটার্ন ও ডিজাইন করা ব্যাকগ্রাউন্ড আছে (প্রথম তিনটা আগের ক্লাসিক)। একটায় চাপ দিলে সেটা নতুন scene-এর ডিফল্ট হবে। গ্যালারি থেকে নিজের ছবি যোগ করলে সেটাও এই বক্সে জমা থাকবে।</p>
+<div class="tiles" id="bGrid"></div>
+<small id="bSel" class="mu"></small>
+<div class="row"><button class="g" id="bAll">সব scene-এ এই ব্যাকগ্রাউন্ড দিন</button><button id="bAdd">+ গ্যালারি থেকে ছবি</button></div>
+<input id="bFile" type="file" accept="image/*" multiple hidden>
+<label class="mu" style="display:block;margin-top:6px">নিজের ছবির উপর অন্ধকার ছায়া (লেখা স্পষ্ট করতে)</label>
+<input id="ovl" type="range" min="0" max="0.8" step="0.05">
+<label class="chk" style="margin-top:8px"><input type="checkbox" id="ovOn"> নকশার রং নিজে বানাই</label>
+<div class="row"><input type="color" id="ovA"><input type="color" id="ovB"><input type="color" id="ovC"></div>
+<small class="mu">রং ১ · রং ২ · নকশার রং। টিক দিলে ক্লাসিক তিনটা বাদে বাকি সব ডিজাইনের রং এটাই হবে।</small>
+</details>
+</section>
+
 
 <section>
 <h2>২. Claude-এর উত্তর paste করুন</h2>
@@ -105,15 +147,240 @@ let scenes=[],t=0,playing=false,last=0,rec=null,chunks=[],actx=null,adest=null,a
 const audio=new Audio();
 const total=()=>scenes.reduce((a,s)=>a+s.dur,0);
 
+// ---------- সংরক্ষণ ----------
+const LS={g:(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(_){return d}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}}};
+const idb=(()=>{let db;
+  const open=()=>db||(db=new Promise((ok,no)=>{const r=indexedDB.open('motionmaker',1);r.onupgradeneeded=()=>{r.result.createObjectStore('imgs',{keyPath:'id'});r.result.createObjectStore('fonts',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
+  const tx=async(st,mode,fn)=>{const d=await open();return new Promise((ok,no)=>{const t=d.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>no(t.error)})};
+  return {all:s=>tx(s,'readonly',o=>o.getAll()),put:(s,v)=>tx(s,'readwrite',o=>o.put(v)),del:(s,k)=>tx(s,'readwrite',o=>o.delete(k))};
+})();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const OKC=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+// ---------- ফন্ট বক্স ----------
+const FB='"Noto Sans Bengali","Hind Siliguri","Kalpurush",sans-serif';
+const NS='Noto+Sans+Bengali:wght@300;400;700;900',HS='Hind+Siliguri:wght@300;400;700';
+const FONTS=[
+{id:'noto-sans',name:'নোটো সান্স',fam:'Noto Sans Bengali',w:700,gf:NS,m:'পরিষ্কার আধুনিক, তথ্য ও খবর'},
+{id:'noto-black',name:'নোটো অতিমোটা',fam:'Noto Sans Bengali',w:900,gf:NS,m:'খুব মোটা শিরোনাম, চমক'},
+{id:'noto-thin',name:'নোটো সরু',fam:'Noto Sans Bengali',w:300,gf:NS,m:'হালকা, মার্জিত, শান্ত'},
+{id:'hind',name:'হিন্দ শিলিগুড়ি',fam:'Hind Siliguri',w:700,gf:HS,m:'সহজ পড়া যায়, সব ধরনের ভিডিও'},
+{id:'hind-light',name:'হিন্দ পাতলা',fam:'Hind Siliguri',w:300,gf:HS,m:'হালকা ও নরম'},
+{id:'anek',name:'আনেক বাংলা',fam:'Anek Bangla',w:700,gf:'Anek+Bangla:wght@400;700',m:'আধুনিক, টেক ও ব্যবসা'},
+{id:'noto-serif',name:'নোটো সেরিফ',fam:'Noto Serif Bengali',w:700,gf:'Noto+Serif+Bengali:wght@400;700',m:'গম্ভীর, ইতিহাস ও সংবাদ'},
+{id:'tiro',name:'তিরো বাংলা',fam:'Tiro Bangla',w:400,gf:'Tiro+Bangla',m:'সাহিত্যিক, গল্প, পুরোনো ধাঁচ'},
+{id:'galada',name:'গালাডা',fam:'Galada',w:400,gf:'Galada',m:'হাতে লেখা ক্যালিগ্রাফি, ভুতের গল্প, রোমান্টিক'},
+{id:'baloo',name:'বালু দা',fam:'Baloo Da 2',w:700,gf:'Baloo+Da+2:wght@400;700',m:'মোটা মজার, শিশুতোষ ও বিনোদন'},
+{id:'atma',name:'আত্মা',fam:'Atma',w:700,gf:'Atma:wght@400;700',m:'গোল নরম, হালকা মজার'},
+{id:'mina',name:'মীনা',fam:'Mina',w:700,gf:'Mina:wght@400;700',m:'কোমল, সাহিত্যিক'}
+];
+const CF=[];
+const allFonts=()=>[...FONTS,...CF];
+const fontOf=id=>allFonts().find(f=>f.id===id)||FONTS[0];
+const FL=new Set();
+function addGF(gf){if(!gf||FL.has(gf))return;FL.add(gf);const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+gf+'&display=swap';document.head.appendChild(l)}
+async function loadFont(f){
+  if(f.gf)addGF(f.gf);
+  try{await Promise.race([document.fonts.load(`${f.w} 40px "${f.fam}"`,'আবক১ Ab'),new Promise(r=>setTimeout(r,7000))])}catch(_){}
+}
+async function loadFontsFor(list){const ids=new Set(list.map(s=>s.font||selFont));await Promise.all([...ids].map(i=>loadFont(fontOf(i))))}
+if(document.fonts&&document.fonts.addEventListener)document.fonts.addEventListener('loadingdone',()=>{try{draw()}catch(_){}});
+
+// ---------- ব্যাকগ্রাউন্ড বক্স ----------
+// base: lin(উপর-নিচ) diag rad(মাঝ উজ্জ্বল) mesh flat · রং = [রং১, রং২, নকশার রং]
+const BGS=[
+{id:'c-info',name:'ক্লাসিক নীল',cls:1,base:'cinfo',pat:['lines'],c:['#0a2a5e','#050b1f','#4cc9f0'],mood:'তথ্য, খবর, শিক্ষা (আগের ব্যাকগ্রাউন্ড)'},
+{id:'c-story',name:'ক্লাসিক সোনালি',cls:1,base:'cstory',pat:['gdust'],c:['#140c06','#4a3320','#ffd28c'],mood:'গল্প, পুরোনো দিনের কাহিনি (আগের ব্যাকগ্রাউন্ড)'},
+{id:'c-horror',name:'ক্লাসিক ভুতুড়ে',cls:1,base:'chorror',pat:['redglow','fog'],c:['#050000','#050000','#b00000'],mood:'ভয়, ভুতের গল্প (আগের ব্যাকগ্রাউন্ড)'},
+{id:'mesh-night',name:'মেশ নীলাভ',base:'mesh',pat:[],c:['#0b1020','#3b5bdb','#a855f7'],mood:'আধুনিক, প্রযুক্তি, শান্ত'},
+{id:'mesh-sunset',name:'মেশ সন্ধ্যা',base:'mesh',pat:[],c:['#1a0b2e','#ff5e7e','#ffb36b'],mood:'আবেগ, রোমান্টিক, গোধূলি'},
+{id:'mesh-green',name:'মেশ সবুজ',base:'mesh',pat:[],c:['#04120e','#10b981','#38bdf8'],mood:'প্রকৃতি, স্বাস্থ্য, সতেজ'},
+{id:'hex-tech',name:'হেক্স টেক',base:'mesh',pat:['hex'],c:['#050b1f','#0a3d8f','#4cc9f0'],mood:'প্রযুক্তি, বিজ্ঞান, AI'},
+{id:'circuit',name:'সার্কিট',base:'lin',pat:['circuit'],c:['#02110e','#064e3b','#34d399'],mood:'ডেটা, ইন্টারনেট, সাইবার'},
+{id:'synthwave',name:'সিন্থওয়েভ',base:'flat',pat:['stars','synth'],c:['#1a0536','#ff2d95','#ffd166'],mood:'রেট্রো, বিনোদন, ৮০-র দশক'},
+{id:'topo',name:'কনটুর ম্যাপ',base:'lin',pat:['topo'],c:['#071a1f','#0e4a50','#5eead4'],mood:'ভূগোল, মানচিত্র, ভ্রমণ'},
+{id:'poly-blue',name:'লো-পলি নীল',base:'diag',pat:['poly'],c:['#0b1d4d','#2563eb','#93c5fd'],mood:'কর্পোরেট, তথ্য, পেশাদার'},
+{id:'poly-red',name:'লো-পলি লাল',base:'diag',pat:['poly'],c:['#2a0508','#b91c1c','#fca5a5'],mood:'নাটকীয়, সতর্কতা, যুদ্ধ'},
+{id:'halftone',name:'হাফটোন ডট',base:'diag',pat:['dots'],c:['#0f172a','#1e3a8a','#fb923c'],mood:'আধুনিক, চোখে পড়ার মতো'},
+{id:'flower',name:'সোনালি ফুল-নকশা',base:'rad',pat:['flower'],c:['#052e1f','#0b5d3b','#fbbf24'],mood:'ঐতিহ্য, ধর্মীয়, নকশি'},
+{id:'islamic',name:'ইসলামি জ্যামিতি',base:'lin',pat:['islamic'],c:['#062a2a','#0f766e','#facc15'],mood:'ইসলামি বিষয়, ইতিহাস, ঐতিহ্য'},
+{id:'mandala',name:'মান্ডালা',base:'rad',pat:['mandala'],c:['#1b0a3a','#5b21b6','#f0abfc'],mood:'আধ্যাত্মিক, ধ্যান, রহস্য'},
+{id:'rings',name:'পালস রিং',base:'rad',pat:['rings'],c:['#020617','#0c4a6e','#38bdf8'],mood:'ফোকাস, সংকেত, নাটকীয় শুরু'},
+{id:'stripes',name:'রঙিন ডোরা',base:'diag',pat:['stripes'],c:['#7c2d12','#db2777','#fde68a'],mood:'প্রাণবন্ত, বিনোদন'},
+{id:'sunburst',name:'সানবার্স্ট',base:'rad',pat:['sunburst'],c:['#450a0a','#7f1d1d','#fcd34d'],mood:'গৌরব, ইতিহাস, ঘোষণা'},
+{id:'swell-sea',name:'ঢেউ সমুদ্র',base:'lin',pat:['swell'],c:['#0369a1','#082f49','#bae6fd'],mood:'সমুদ্র, নদী, ভ্রমণ'},
+{id:'swell-dusk',name:'ঢেউ গোধূলি',base:'lin',pat:['swell'],c:['#7e22ce','#1e1b4b','#fda4af'],mood:'নরম, আবেগী'},
+{id:'squares',name:'ভাসমান বর্গ',base:'diag',pat:['squares'],c:['#1e1b4b','#312e81','#a5b4fc'],mood:'উপস্থাপনা, ব্যবসা, আধুনিক'},
+{id:'gold-bokeh',name:'সোনালি ঝিকিমিকি',base:'rad',pat:['bokeh2'],c:['#0a0a0a','#2b1d05','#fbbf24'],mood:'বিলাসী, সাফল্য, উৎসব'},
+{id:'parchment',name:'পুরোনো কাগজ',base:'rad',pat:['grain'],c:['#b79b66','#e4d3aa','#7a5c2e'],txt:'#3b2a14',mood:'ইতিহাস, চিঠি, পুরোনো কাহিনি'},
+{id:'chalk',name:'ব্ল্যাকবোর্ড',base:'rad',pat:['chalk'],c:['#122a1f','#1f3d2f','#ffffff'],mood:'শিক্ষা, পাঠ, স্কুল'},
+{id:'noir',name:'নোয়ার ধোঁয়া',base:'lin',pat:['smoke','beam'],c:['#111111','#000000','#ffffff'],mood:'রহস্য, অপরাধ, গোয়েন্দা'},
+{id:'embers',name:'জ্বলন্ত ছাই',base:'lin',pat:['embers'],c:['#3b0a0a','#050101','#ff8a3d'],mood:'আগুন, যুদ্ধ, তীব্র'},
+{id:'skyline',name:'শহরের স্কাইলাইন',base:'lin',pat:['stars','moon','skyline'],c:['#0f172a','#1e3a8a','#fde68a'],mood:'শহর, আধুনিক জীবন, রাত'},
+{id:'pines',name:'পাইন বন',base:'lin',pat:['stars','pines'],c:['#0b2a3a','#14532d','#a7f3d0'],mood:'বন, প্রকৃতি, রূপকথা'},
+{id:'dunes',name:'বালিয়াড়ি',base:'lin',pat:['dunes'],c:['#fdba74','#9a3412','#fff7ed'],mood:'মরু, অভিযান, ইতিহাস'},
+{id:'snow-hills',name:'তুষার পাহাড়',base:'lin',pat:['stars','snowhills','snow'],c:['#1e3a8a','#0f172a','#ffffff'],mood:'শীত, নীরবতা, কোমল'},
+{id:'neon-lines',name:'নিওন রেখা',base:'diag',pat:['neonlines'],c:['#0a0014','#1a0536','#22d3ee'],mood:'আধুনিক, গেম, নাইটলাইফ'},
+{id:'clean-dark',name:'পরিষ্কার গাঢ়',base:'lin',pat:[],c:['#0f1115','#1c2330','#4cc9f0'],mood:'একদম পরিষ্কার, পেশাদার'},
+{id:'clean-light',name:'পরিষ্কার হালকা',base:'rad',pat:[],c:['#cbd5e1','#f8fafc','#94a3b8'],txt:'#0f172a',mood:'হালকা, পরিষ্কার, দিনের আলো'}
+];
+const BGM={};BGS.forEach(b=>BGM[b.id]=b);
+const CUST={};
+let selBG=LS.g('mm_bg','auto'),selFont=LS.g('mm_font','noto-sans'),ovl=+LS.g('mm_ovl','0.35');
+const ovC={on:LS.g('mm_ovon','0')==='1',a:LS.g('mm_ova','#0b1020'),b:LS.g('mm_ovb','#3b5bdb'),c:LS.g('mm_ovc','#a855f7')};
+const bgOk=id=>id==='auto'||!!BGM[id]||!!CUST[id];
+const bgKey=(id,look)=>(!id||id==='auto')?(look==='story'?'c-story':look==='horror'?'c-horror':'c-info'):id;
+
+const BASE={
+lin(g,c){const r=g.createLinearGradient(0,0,0,H);r.addColorStop(0,c[0]);r.addColorStop(1,c[1]);g.fillStyle=r;g.fillRect(0,0,W,H)},
+diag(g,c){const r=g.createLinearGradient(0,0,W,H);r.addColorStop(0,c[0]);r.addColorStop(1,c[1]);g.fillStyle=r;g.fillRect(0,0,W,H)},
+rad(g,c){const r=g.createRadialGradient(W/2,H/2,60,W/2,H/2,H*1.05);r.addColorStop(0,c[1]);r.addColorStop(1,c[0]);g.fillStyle=r;g.fillRect(0,0,W,H)},
+flat(g,c){g.fillStyle=c[0];g.fillRect(0,0,W,H)},
+mesh(g,c,gt){g.fillStyle=c[0];g.fillRect(0,0,W,H);
+  [[.2,.25,c[1],.8,.62],[.82,.3,c[2],.6,.55],[.55,.95,c[1],.65,.6]].forEach(([x,y,col,al,rad],i)=>{
+    const cx=W*(x+.06*Math.sin(gt*.15+i*2)),cy=H*(y+.08*Math.cos(gt*.12+i*3)),r=g.createRadialGradient(cx,cy,0,cx,cy,W*rad);
+    r.addColorStop(0,col);r.addColorStop(1,col+'00');g.globalAlpha=al;g.fillStyle=r;g.fillRect(0,0,W,H)});g.globalAlpha=1},
+cinfo(g){const r=g.createLinearGradient(0,0,W,H);r.addColorStop(0,'#0a2a5e');r.addColorStop(1,'#050b1f');g.fillStyle=r;g.fillRect(0,0,W,H)},
+cstory(g){const r=g.createRadialGradient(W/2,H/2,100,W/2,H/2,H);r.addColorStop(0,'#4a3320');r.addColorStop(1,'#140c06');g.fillStyle=r;g.fillRect(0,0,W,H)},
+chorror(g){g.fillStyle='#050000';g.fillRect(0,0,W,H)}
+};
+const FX={
+lines(g,lt,gt){g.strokeStyle='rgba(76,201,240,.12)';g.lineWidth=2;for(let i=0;i<8;i++){const x=((i*190+gt*30)%(W+200))-100;g.beginPath();g.moveTo(x,0);g.lineTo(x-220,H);g.stroke()}},
+gdust(g,lt,gt){for(let i=0;i<30;i++){const x=seed(i)*W,y=(seed(i+50)*H-gt*12*(1+seed(i+9)))%H;g.fillStyle='rgba(255,210,140,.18)';g.beginPath();g.arc(x,(y+H)%H,1.5+seed(i+3)*2,0,7);g.fill()}},
+redglow(g){const r=g.createRadialGradient(W/2,H*.6,50,W/2,H*.6,H);r.addColorStop(0,'rgba(120,0,0,.35)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,W,H)},
+fog(g,lt,gt){for(let i=0;i<7;i++){const x=((seed(i)*W+gt*(15+i*4))%(W+400))-200,y=seed(i+20)*H,f=g.createRadialGradient(x,y,10,x,y,220);f.addColorStop(0,'rgba(200,200,200,.07)');f.addColorStop(1,'rgba(200,200,200,0)');g.fillStyle=f;g.fillRect(x-220,y-220,440,440)}},
+stars(g,lt,gt){g.fillStyle='#fff';for(let i=0;i<90;i++){g.globalAlpha=.2+.7*Math.abs(Math.sin(gt*(.4+seed(i+300))+i));g.beginPath();g.arc(seed(i)*W,seed(i+100)*H*.7,.6+seed(i+200)*1.6,0,7);g.fill()}g.globalAlpha=1},
+snow(g,lt,gt){g.fillStyle='rgba(255,255,255,.75)';for(let i=0;i<110;i++){const y=(seed(i+7)*H+gt*(35+seed(i+3)*45))%H,x=seed(i)*W+Math.sin(gt*.8+i)*25;g.beginPath();g.arc(x,y,1.5+seed(i+9)*3,0,7);g.fill()}},
+embers(g,lt,gt){for(let i=0;i<60;i++){const y=H-((seed(i+5)*H+gt*(50+seed(i+2)*90))%H),x=seed(i)*W+Math.sin(gt+i)*20;g.fillStyle=`rgba(255,${120+(seed(i)*80|0)},40,${.35+.5*seed(i+8)})`;g.beginPath();g.arc(x,y,1+seed(i+3)*2.5,0,7);g.fill()}},
+hex(g,lt,gt,c){const r=46,w=Math.sqrt(3)*r;g.strokeStyle=c[2];g.fillStyle=c[2];g.lineWidth=1.5;for(let row=-1;row<H/(r*1.5)+1;row++)for(let col=-1;col<W/w+1;col++){const cx=col*w+(row%2?w/2:0),cy=row*r*1.5,k=row*50+col,lit=seed(k)>.9;g.globalAlpha=lit?.08+.14*Math.abs(Math.sin(gt*.6+k)):.1;g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/3*i+Math.PI/6,x=cx+r*Math.cos(a),y=cy+r*Math.sin(a);i?g.lineTo(x,y):g.moveTo(x,y)}g.closePath();if(lit)g.fill();g.stroke()}g.globalAlpha=1},
+circuit(g,lt,gt,c){g.strokeStyle=c[2];g.fillStyle=c[2];g.lineWidth=2;for(let i=0;i<28;i++){let x=Math.round(seed(i)*W/40)*40,y=Math.round(seed(i+60)*H/40)*40;const pts=[[x,y]];for(let k=0;k<3;k++){const len=(1+Math.floor(seed(i*7+k)*4))*40;if(k%2==0)x+=seed(i+k*3+9)>.5?len:-len;else y+=seed(i+k*5+4)>.5?len:-len;pts.push([x,y])}
+  g.globalAlpha=.22;g.beginPath();pts.forEach((p,j)=>j?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();g.beginPath();g.arc(pts[0][0],pts[0][1],5,0,7);g.fill();g.beginPath();g.arc(x,y,6,0,7);g.stroke();
+  const u=((gt*.12+seed(i+300))%1)*3,s=Math.min(2,Math.floor(u)),f=u-s,a=pts[s],b=pts[s+1];g.globalAlpha=.9;g.beginPath();g.arc(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,4,0,7);g.fill()}g.globalAlpha=1},
+topo(g,lt,gt,c){g.strokeStyle=c[2];g.lineWidth=1.6;g.globalAlpha=.17;for(let k=0;k<16;k++){g.beginPath();for(let a=0;a<=6.35;a+=.08){const r=40+k*34+Math.sin(a*3+k*.6+gt*.2)*16+Math.sin(a*5-k*.4)*9,x=W*.62+Math.cos(a)*r*1.6,y=H*.5+Math.sin(a)*r*.9;a?g.lineTo(x,y):g.moveTo(x,y)}g.closePath();g.stroke()}g.globalAlpha=1},
+poly(g,lt,gt,c){const P=(i,j)=>[i*100+(seed(i*31+j*7+3)-.5)*60,j*100+(seed(i*17+j*5+11)-.5)*60];g.fillStyle=c[2];g.strokeStyle=c[2];g.lineWidth=1;
+  for(let i=-1;i<14;i++)for(let j=-1;j<8;j++){const a=P(i,j),b=P(i+1,j),d=P(i,j+1),e=P(i+1,j+1);[[a,b,d],[b,e,d]].forEach((T,k)=>{g.globalAlpha=Math.max(0,.02+.11*seed(i*13+j*29+k*5)+.03*Math.sin(gt*.5+i+j*2+k));g.beginPath();g.moveTo(T[0][0],T[0][1]);g.lineTo(T[1][0],T[1][1]);g.lineTo(T[2][0],T[2][1]);g.closePath();g.fill();g.globalAlpha=.07;g.stroke()})}g.globalAlpha=1},
+dots(g,lt,gt,c){g.fillStyle=c[2];const cx=W*(.85+.03*Math.sin(gt*.2)),cy=H*.9;g.globalAlpha=.55;for(let y=14;y<H;y+=28)for(let x=14;x<W;x+=28){const r=Math.max(0,1-Math.hypot(x-cx,y-cy)/900)*11;if(r>.8){g.beginPath();g.arc(x,y,r,0,7);g.fill()}}g.globalAlpha=1},
+flower(g,lt,gt,c){const R=70,o=(gt*3)%R;g.strokeStyle=c[2];g.lineWidth=1.5;g.globalAlpha=.17;for(let j=-1;j<H/(R*.866)+1;j++)for(let i=-1;i<W/R+2;i++){g.beginPath();g.arc(i*R+(j%2?R/2:0)-o,j*R*.866,R,0,7);g.stroke()}g.globalAlpha=1},
+islamic(g,lt,gt,c){const T=120,s=T*.36;g.strokeStyle=c[2];g.lineWidth=1.6;for(let j=0;j<H/T+1;j++)for(let i=0;i<W/T+1;i++){const cx=i*T+T/2,cy=j*T+T/2;g.globalAlpha=.15+.08*Math.sin(gt*.6+i*.7+j*.9);for(let k=0;k<2;k++){g.save();g.translate(cx,cy);g.rotate(k*Math.PI/4);g.strokeRect(-s,-s,s*2,s*2);g.restore()}g.beginPath();g.arc(cx,cy,s*.45,0,7);g.stroke();g.beginPath();g.arc(i*T,j*T,s*.28,0,7);g.stroke()}g.globalAlpha=1},
+mandala(g,lt,gt,c){g.save();g.translate(W/2,H/2);g.strokeStyle=c[2];g.lineWidth=1.6;for(let k=1;k<=6;k++){const n=8+k*4,r1=k*50,r2=k*50+70+k*8;g.save();g.rotate(gt*.04*(k%2?1:-1));g.globalAlpha=.24-k*.025;for(let i=0;i<n;i++){g.save();g.rotate(Math.PI*2*i/n);g.beginPath();g.moveTo(0,-r1);g.quadraticCurveTo(r2*.16,-(r1+r2)/2,0,-r2);g.quadraticCurveTo(-r2*.16,-(r1+r2)/2,0,-r1);g.stroke();g.restore()}g.restore();g.globalAlpha=.1;g.beginPath();g.arc(0,0,r1,0,7);g.stroke()}g.restore();g.globalAlpha=1},
+rings(g,lt,gt,c){g.strokeStyle=c[2];g.lineWidth=2;for(let k=0;k<12;k++){const r=(k*64+gt*30)%768;g.globalAlpha=.32*(1-r/768);g.beginPath();g.arc(W/2,H/2,r,0,7);g.stroke()}g.globalAlpha=1},
+stripes(g,lt,gt){g.fillStyle='#fff';g.globalAlpha=.05;const o=(gt*25)%240;for(let x=-H-240+o;x<W+240;x+=240){g.beginPath();g.moveTo(x,0);g.lineTo(x+110,0);g.lineTo(x+110-H*.6,H);g.lineTo(x-H*.6,H);g.closePath();g.fill()}g.globalAlpha=1},
+sunburst(g,lt,gt,c){g.save();g.translate(W/2,H/2);g.rotate(gt*.05);g.fillStyle=c[2];g.globalAlpha=.1;const n=28,R=Math.hypot(W,H);for(let i=0;i<n;i+=2){const a=Math.PI*2*i/n,b=Math.PI*2*(i+1)/n;g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*R,Math.sin(a)*R);g.lineTo(Math.cos(b)*R,Math.sin(b)*R);g.closePath();g.fill()}g.restore();g.globalAlpha=1},
+swell(g,lt,gt,c){for(let k=0;k<5;k++){g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=16)g.lineTo(x,H*(.5+k*.1)+Math.sin(x/210+gt*.4*(1+k*.2)+k)*26+Math.sin(x/90+gt*.7+k*2)*8);g.lineTo(W,H);g.closePath();g.fillStyle=k==4?'#000':c[2];g.globalAlpha=k==4?.28:.07+k*.035;g.fill()}g.globalAlpha=1},
+squares(g,lt,gt,c){g.strokeStyle=c[2];g.fillStyle=c[2];g.lineWidth=2;for(let i=0;i<14;i++){const s=60+seed(i+5)*150,x=(seed(i)*W+gt*(5+seed(i+2)*8))%(W+200)-100,y=seed(i+30)*H+Math.sin(gt*.3+i)*25;g.save();g.translate(x,y);g.rotate(gt*(.05+seed(i+9)*.12)*(i%2?1:-1)+i);g.globalAlpha=.07;g.fillRect(-s/2,-s/2,s,s);g.globalAlpha=.18;g.strokeRect(-s/2,-s/2,s,s);g.restore()}g.globalAlpha=1},
+bokeh2(g,lt,gt,c){for(let i=0;i<26;i++){const col=i%3?c[2]:'#ffffff',x=((seed(i)*W+gt*(5+seed(i+5)*9))%(W+160))-80,y=H-((seed(i+30)*H+gt*(8+seed(i+7)*14))%(H+160))+80,r=10+seed(i+9)*55,gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,col);gr.addColorStop(1,col+'00');g.globalAlpha=.3*(.4+.6*Math.abs(Math.sin(gt*.5+i)));g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}g.globalAlpha=1},
+grain(g){for(let i=0;i<300;i++){g.fillStyle=`rgba(60,40,10,${.05+seed(i)*.1})`;g.fillRect(seed(i*3)*W,seed(i*3+1)*H,2,2)}},
+chalk(g,lt,gt){g.fillStyle='#fff';for(let i=0;i<50;i++){g.globalAlpha=.06+.1*seed(i+4);g.beginPath();g.arc((seed(i)*W+Math.sin(gt*.2+i)*15),(seed(i+60)*H-gt*4*seed(i+7)+H)%H,1+seed(i+3)*2.5,0,7);g.fill()}g.strokeStyle='#fff';g.lineWidth=36;g.lineCap='round';for(let k=0;k<3;k++){g.globalAlpha=.03;g.beginPath();g.moveTo(80,H*(.25+k*.25));g.lineTo(W-120,H*(.28+k*.25));g.stroke()}g.globalAlpha=1},
+smoke(g,lt,gt){for(let i=0;i<9;i++){const x=((seed(i)*W+gt*(10+i*3))%(W+500))-250,y=seed(i+20)*H+Math.sin(gt*.2+i)*30,f=g.createRadialGradient(x,y,10,x,y,260);f.addColorStop(0,'rgba(255,255,255,.07)');f.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=f;g.fillRect(x-260,y-260,520,520)}},
+beam(g){const gr=g.createLinearGradient(W*.15,0,W*.55,H);gr.addColorStop(0,'rgba(255,255,255,.15)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.beginPath();g.moveTo(W*.1,0);g.lineTo(W*.28,0);g.lineTo(W*.75,H);g.lineTo(W*.35,H);g.closePath();g.fill()},
+moon(g,lt,gt,c){const x=W*.78,y=H*.24,r=g.createRadialGradient(x,y,20,x,y,220);r.addColorStop(0,c[2]+'88');r.addColorStop(1,c[2]+'00');g.fillStyle=r;g.fillRect(0,0,W,H);g.fillStyle=c[2];g.beginPath();g.arc(x,y,44,0,7);g.fill()},
+skyline(g,lt,gt,c){const A=[.45,.7,.93];for(let k=0;k<3;k++){let x=-10,i=0;while(x<W){const w=40+seed(k*50+i)*50,h=70+seed(k*100+i+3)*(160+k*60);g.fillStyle=`rgba(2,6,23,${A[k]})`;g.fillRect(x,H-h,w,h);if(k==2){g.fillStyle=c[2];for(let yy=H-h+10;yy<H-12;yy+=18)for(let xx=x+7;xx<x+w-8;xx+=14)if(seed(xx*3+yy)>.62){g.globalAlpha=.35+.35*Math.abs(Math.sin(gt*.3+xx+yy));g.fillRect(xx,yy,6,8)}g.globalAlpha=1}x+=w+(k==2?4:0);i++}}},
+pines(g,lt,gt,c){const A=[.35,.55,.8];for(let k=0;k<3;k++){g.fillStyle=`rgba(0,10,8,${A[k]})`;for(let i=0;i<18;i++){const x=i*(W/17)+(seed(k*40+i)-.5)*40,h=(150+seed(k*60+i+2)*130)*(1+k*.25),w=h*.34;for(let s=0;s<4;s++){const y1=H-h*(s/4),y0=H-h*((s+1)/4)-h*.12;g.beginPath();g.moveTo(x,y0);g.lineTo(x+w*(1-s*.2),y1);g.lineTo(x-w*(1-s*.2),y1);g.closePath();g.fill()}}}const f=g.createLinearGradient(0,H*.5,0,H);f.addColorStop(0,c[2]+'00');f.addColorStop(1,c[2]+'33');g.fillStyle=f;g.fillRect(0,H*.5,W,H*.5)},
+dunes(g,lt,gt,c){const r=g.createRadialGradient(W*.75,H*.3,10,W*.75,H*.3,280);r.addColorStop(0,c[2]);r.addColorStop(1,c[2]+'00');g.globalAlpha=.55;g.fillStyle=r;g.fillRect(0,0,W,H);for(let k=0;k<4;k++){g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=16)g.lineTo(x,H*(.55+k*.1)+Math.sin(x/320+k*2.1)*34+Math.sin(x/140+k)*10);g.lineTo(W,H);g.closePath();g.fillStyle='#000';g.globalAlpha=.1+k*.12;g.fill()}g.globalAlpha=1},
+snowhills(g,lt,gt){for(let k=0;k<3;k++){g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=16)g.lineTo(x,H*(.68+k*.1)+Math.sin(x/260+k*1.7)*40+Math.sin(x/110+k)*10);g.lineTo(W,H);g.closePath();g.fillStyle='#fff';g.globalAlpha=.12+k*.18;g.fill()}g.globalAlpha=1},
+neonlines(g,lt,gt,c){g.lineWidth=3;g.shadowBlur=16;for(let i=0;i<7;i++){const x=((i*210+gt*40*(1+i%3*.4))%(W+400))-200;g.strokeStyle=i%2?c[2]:'#f0abfc';g.shadowColor=g.strokeStyle;g.globalAlpha=.55;g.beginPath();g.moveTo(x,0);g.lineTo(x-260,H);g.stroke()}g.shadowBlur=0;g.globalAlpha=1},
+synth(g,lt,gt,c){const hz=H*.62;g.save();g.beginPath();g.rect(0,0,W,hz);g.clip();const s=g.createLinearGradient(0,hz-260,0,hz);s.addColorStop(0,c[2]);s.addColorStop(1,c[1]);g.fillStyle=s;g.beginPath();g.arc(W/2,hz-90,170,0,7);g.fill();g.fillStyle=c[0];for(let k=0;k<7;k++)g.fillRect(W/2-180,hz-110+k*22,360,3+k*1.6);g.restore();
+  g.fillStyle=c[0];g.fillRect(0,hz,W,H-hz);g.strokeStyle=c[1];g.lineWidth=2;g.globalAlpha=.85;g.shadowColor=c[1];g.shadowBlur=8;g.beginPath();for(let k=-14;k<=14;k++){g.moveTo(W/2+k*40,hz);g.lineTo(W/2+k*190,H)}const o=(gt*.4)%1;for(let i=0;i<10;i++){const u=(i+o)/10,y=hz+(H-hz)*u*u;g.moveTo(0,y);g.lineTo(W,y)}g.stroke();g.shadowBlur=0;g.globalAlpha=1}
+};
+function drawBG(g,w,h,id,lt,gt,look){
+  id=bgKey(id,look);
+  g.save();g.scale(w/W,h/H);
+  const u=CUST[id];
+  if(u){
+    const im=u.img,z=1+Math.min(lt,15)*.004,sc=Math.max(W/im.width,H/im.height)*z,dw=im.width*sc,dh=im.height*sc;
+    g.drawImage(im,(W-dw)/2,(H-dh)/2,dw,dh);
+    g.fillStyle=`rgba(0,0,0,${ovl})`;g.fillRect(0,0,W,H);
+  }else{
+    const b=BGM[id]||BGM['c-info'];let c=b.c;
+    if(ovC.on&&!b.cls)c=[ovC.a,ovC.b,ovC.c];
+    BASE[b.base](g,c,gt);
+    b.pat.forEach(n=>FX[n]&&FX[n](g,lt,gt,c));
+    if(!b.cls){const v=g.createRadialGradient(W/2,H/2,H*.35,W/2,H/2,H*.95);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.4)');g.fillStyle=v;g.fillRect(0,0,W,H)}
+  }
+  g.restore();
+}
+$('ovOn').onchange=()=>{ovC.on=$('ovOn').checked;LS.s('mm_ovon',ovC.on?'1':'0');renderBG();draw()};
+[['ovA','a','mm_ova'],['ovB','b','mm_ovb'],['ovC','c','mm_ovc']].forEach(([el,k,key])=>{$(el).oninput=()=>{ovC[k]=$(el).value;LS.s(key,ovC[k]);draw()};$(el).onchange=()=>renderBG()});
+function bgList(){return[{id:'auto',name:'অটো (ধরন অনুযায়ী)'},...BGS.map(b=>({id:b.id,name:b.name})),...Object.keys(CUST).map(id=>({id,name:CUST[id].name,u:1}))]}
+const bgName=id=>(bgList().find(b=>b.id===id)||{name:id}).name;
+function renderBG(){
+  const B=$('bGrid');B.innerHTML='';
+  bgList().forEach(b=>{
+    const d=document.createElement('div');d.className='tile'+(b.id===selBG?' sel':'');
+    const c=document.createElement('canvas');c.width=160;c.height=90;d.appendChild(c);
+    const n=document.createElement('div');n.className='tn';n.textContent=b.name;d.appendChild(n);
+    try{drawBG(c.getContext('2d'),160,90,b.id,3,3,$('look').value)}catch(_){}
+    if(b.u){const x=document.createElement('b');x.className='xb';x.textContent='×';
+      x.onclick=async e=>{e.stopPropagation();if(!confirm('এই ছবিটা বক্স থেকে মুছবেন?'))return;try{await idb.del('imgs',b.id)}catch(_){}delete CUST[b.id];if(selBG===b.id){selBG='auto';LS.s('mm_bg','auto')}scenes.forEach(s=>{if(s.bg===b.id)s.bg='auto'});renderBG();refresh()};
+      d.appendChild(x)}
+    d.onclick=()=>{selBG=b.id;LS.s('mm_bg',b.id);renderBG()};
+    B.appendChild(d);
+  });
+  $('bSel').textContent='ডিফল্ট ব্যাকগ্রাউন্ড: '+bgName(selBG)+' · মোট '+(bgList().length-1)+'টা';
+  $('ovl').value=ovl;$('ovOn').checked=ovC.on;$('ovA').value=ovC.a;$('ovB').value=ovC.b;$('ovC').value=ovC.c;
+}
+$('ovl').oninput=()=>{ovl=+$('ovl').value;LS.s('mm_ovl',ovl);draw()};
+$('ovl').onchange=()=>renderBG();
+$('bAll').onclick=()=>{if(!scenes.length){alert('আগে scene যোগ করুন');return}scenes.forEach(s=>s.bg=selBG);refresh()};
+$('bAdd').onclick=()=>$('bFile').click();
+$('bFile').onchange=async e=>{
+  for(const f of e.target.files){
+    try{
+      const bm=await createImageBitmap(f),sc=Math.min(1,1920/bm.width),c=document.createElement('canvas');
+      c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+      const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));
+      const id='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name=(f.name||'ছবি').replace(/\.[^.]+$/,'').slice(0,18)||'ছবি';
+      try{await idb.put('imgs',{id,name,blob})}catch(_){}
+      CUST[id]={name,img:await createImageBitmap(blob)};
+    }catch(err){alert('ছবি যোগ হলো না: '+(err&&err.message||err))}
+  }
+  e.target.value='';renderBG();refresh();
+};
+
+// ---------- ফন্ট বক্স UI ----------
+function renderFonts(){
+  const G=$('fGrid');G.innerHTML='';
+  allFonts().forEach(f=>{
+    const d=document.createElement('div');d.className='tile'+(f.id===selFont?' sel':'');
+    const s=document.createElement('div');s.className='fs';s.style.fontFamily=`"${f.fam}",${FB}`;s.style.fontWeight=f.w;s.textContent='আমার সোনার বাংলা Abc';d.appendChild(s);
+    const n=document.createElement('div');n.className='tn';n.textContent=f.name+(f.gf?' 🌐':'');d.appendChild(n);
+    if(f.u){const x=document.createElement('b');x.className='xb';x.textContent='×';
+      x.onclick=async e=>{e.stopPropagation();if(!confirm('এই ফন্টটা মুছবেন?'))return;try{await idb.del('fonts',f.id)}catch(_){}CF.splice(CF.indexOf(f),1);if(selFont===f.id){selFont='noto-sans';LS.s('mm_font',selFont)}scenes.forEach(s=>{if(s.font===f.id)s.font=selFont});renderFonts();refresh()};
+      d.appendChild(x)}
+    d.onclick=()=>{selFont=f.id;LS.s('mm_font',f.id);loadFont(f).then(draw);renderFonts()};
+    G.appendChild(d);
+  });
+  $('fSel').textContent='ডিফল্ট ফন্ট: '+fontOf(selFont).name;
+}
+$('fBox').addEventListener('toggle',()=>{if($('fBox').open)allFonts().forEach(f=>addGF(f.gf))});
+$('fAll').onclick=()=>{if(!scenes.length){alert('আগে scene যোগ করুন');return}scenes.forEach(s=>s.font=selFont);loadFont(fontOf(selFont)).then(draw);refresh()};
+$('fAdd').onclick=()=>$('fFile').click();
+$('fFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const id='f'+Date.now().toString(36),fam='UF_'+id,name=(f.name||'ফন্ট').replace(/\.[^.]+$/,'').slice(0,20);
+    const ff=new FontFace(fam,await f.arrayBuffer());await ff.load();document.fonts.add(ff);
+    try{await idb.put('fonts',{id,name,blob:f})}catch(_){}
+    CF.push({id,name,fam,w:400,u:1,m:'আমার যোগ করা ফন্ট'});selFont=id;LS.s('mm_font',id);renderFonts();refresh();
+  }catch(err){alert('এই ফাইলটা ফন্ট হিসেবে খুলল না: '+(err&&err.message||err))}
+};
+
 // ---------- prompt ----------
 const LOOKN={info:'তথ্যমূলক ভিডিও',story:'গল্পের ভিডিও',horror:'ভুতের কাহিনির ভিডিও'};
+function pickLists(){
+  const bl=BGS.map(b=>`${b.id} = ${b.name} (${b.mood})`).concat(Object.keys(CUST).map(id=>`${id} = ${CUST[id].name} (আমার ছবি)`)).join('\n');
+  const fl=allFonts().map(f=>`${f.id} = ${f.name}${f.m?' ('+f.m+')':''}`).join('\n');
+  return{bl,fl};
+}
 $('mk').onclick=()=>{
   const topic=$('topic').value.trim(),look=$('look').value,m=+$('mins').value||6,n=Math.max(1,+$('parts').value||6);
   if(!topic){alert('আগে বিষয় লিখুন');return}
-  const per=Math.round(m*60/n),cnt=Math.max(3,Math.round(per/6));
+  const per=Math.round(m*60/n),cnt=Math.max(3,Math.round(per/6)),auto=$('autoPick').checked,{bl,fl}=pickLists();
+  const J=auto?'{"scenes":[{"text":"বড় লেখা (১ লাইন, সর্বোচ্চ ১২ শব্দ)","sub":"ছোট লেখা (ঐচ্ছিক)","dur":6,"bg":"ব্যাকগ্রাউন্ডের আইডি","font":"ফন্টের আইডি","color":"#ffffff"}]}':'{"scenes":[{"text":"বড় লেখা (১ লাইন, সর্বোচ্চ ১২ শব্দ)","sub":"ছোট লেখা (ঐচ্ছিক)","dur":6}]}';
+  const X2=auto?`\n\nপ্রতিটা scene-এর বিষয় ও মেজাজ দেখে নিচের তালিকা থেকে সবচেয়ে মানানসই ব্যাকগ্রাউন্ড (bg) আর ফন্ট (font) বেছে তার আইডি লেখো। শুধু তালিকার আইডিই ব্যবহার করবে, নতুন আইডি বানাবে না।\n• মেজাজ একই থাকলে পরপর scene-এ একই bg রাখো, মেজাজ বদলালে bg বদলাও। পুরো ভিডিওতে ২-৪টা আলাদা bg যথেষ্ট।\n• ভিডিওর ধরন ও বিষয় দেখে ১-২টা ফন্ট বাছো, বারবার ফন্ট বদলিও না।\n• color দাও হেক্স কোডে (যেমন #ffffff), যাতে ওই bg-র ওপর লেখা স্পষ্ট পড়া যায় (গাঢ় bg-তে হালকা রং, হালকা bg-তে গাঢ় রং)।\n\nব্যাকগ্রাউন্ড তালিকা (আইডি = নাম (কেমন)):\n${bl}\n\nফন্ট তালিকা (আইডি = নাম (কেমন)):\n${fl}`:'';
   $('pl').innerHTML='';
   for(let i=1;i<=n;i++){
-    const p=`তুমি একজন ভিডিও পরিচালক। বিষয়/script: ${topic}\nধরন: ${LOOKN[look]}।\nমোট ভিডিও প্রায় ${m} মিনিট, ${n} অংশে ভাগ। এখন লিখতে হবে ${i}/${n} নম্বর অংশ${i>1?' (আগের অংশের পর থেকে গল্প/তথ্য চালিয়ে যাও)':''}${i==n?'। এটাই শেষ অংশ, ভালো একটা সমাপ্তি দাও':''}।\nএই অংশে প্রায় ${cnt}টা scene দাও, প্রতিটা ৫-৮ সেকেন্ডের, মোট প্রায় ${per} সেকেন্ড।\nশুধু JSON দাও, আর কিছু না। ফরম্যাট:\n{"scenes":[{"text":"বড় লেখা (১ লাইন, সর্বোচ্চ ১২ শব্দ)","sub":"ছোট লেখা (ঐচ্ছিক)","dur":6}]}\nসব লেখা বাংলায়।`;
+    const p=`তুমি একজন ভিডিও পরিচালক। বিষয়/script: ${topic}\nধরন: ${LOOKN[look]}।\nমোট ভিডিও প্রায় ${m} মিনিট, ${n} অংশে ভাগ। এখন লিখতে হবে ${i}/${n} নম্বর অংশ${i>1?' (আগের অংশের পর থেকে গল্প/তথ্য চালিয়ে যাও)':''}${i==n?'। এটাই শেষ অংশ, ভালো একটা সমাপ্তি দাও':''}।\nএই অংশে প্রায় ${cnt}টা scene দাও, প্রতিটা ৫-৮ সেকেন্ডের, মোট প্রায় ${per} সেকেন্ড।\nশুধু JSON দাও, আর কিছু না। ফরম্যাট:\n${J}\nসব লেখা বাংলায়।${X2}`;
     const d=document.createElement('div');d.className='row';
     d.innerHTML=`<button class="g">অংশ ${i} কপি করুন</button>`;
     d.firstChild.onclick=async e=>{try{await navigator.clipboard.writeText(p);e.target.textContent='কপি হয়েছে ✓'}catch(_){prompt('কপি করুন',p)}};
@@ -129,29 +396,49 @@ function parse(txt){
   const arr=Array.isArray(o)?o:o.scenes;
   return Array.isArray(arr)?arr:null;
 }
-$('add').onclick=()=>{
+function mkScene(s){
+  return{text:String(s.text||''),sub:String(s.sub||''),dur:Math.max(2,Math.min(20,+s.dur||6)),
+    look:s.look&&LOOKN[s.look]?s.look:$('look').value,
+    bg:bgOk(s.bg)?s.bg:selBG,
+    font:allFonts().some(f=>f.id===s.font)?s.font:selFont,
+    color:OKC.test(s.color||'')?s.color:''};
+}
+$('add').onclick=async()=>{
   const arr=parse($('js').value);
   if(!arr){alert('JSON ঠিক নেই। Claude-এর পুরো উত্তরটা paste করুন।');return}
-  arr.forEach(s=>scenes.push({text:String(s.text||''),sub:String(s.sub||''),dur:Math.max(2,Math.min(20,+s.dur||6)),look:s.look&&LOOKN[s.look]?s.look:$('look').value}));
+  arr.forEach(s=>scenes.push(mkScene(s)));
   $('js').value='';refresh();
+  await loadFontsFor(scenes);draw();
 };
 $('demo').onclick=()=>{
   const k=$('look').value;
   const d={info:[['বাংলাদেশের নদী','প্রায় ৭০০টি নদী আছে'],['নদীই প্রাণ','কৃষি, মাছ আর যাতায়াতের ভরসা']],
   story:[['এক গ্রামে ছিল এক বৃদ্ধ','বটগাছের নিচে রোজ বসতেন'],['একদিন হঠাৎ…','গাছের ডালে কিছু একটা নড়ে উঠল']],
   horror:[['রাত তখন ১২টা','চারদিক নিস্তব্ধ'],['দরজায় কে যেন টোকা দিল','কিন্তু বাইরে কেউ নেই']]}[k];
-  d.forEach(x=>scenes.push({text:x[0],sub:x[1],dur:5,look:k}));refresh();
+  d.forEach(x=>scenes.push(mkScene({text:x[0],sub:x[1],dur:5,look:k})));refresh();loadFontsFor(scenes).then(draw);
 };
 $('clr').onclick=()=>{if(confirm('সব scene মুছবেন?')){scenes=[];t=0;refresh()}};
+const sceneStart=i=>scenes.slice(0,i).reduce((a,s)=>a+s.dur,0);
 function refresh(){
   const L=$('list');L.innerHTML='';
+  const fo=allFonts().map(f=>({id:f.id,name:f.name})),bo=bgList();
+  const opts=(list,cur)=>list.map(o=>`<option value="${esc(o.id)}" ${o.id===cur?'selected':''}>${esc(o.name)}</option>`).join('');
   scenes.forEach((s,i)=>{
+    if(!bgOk(s.bg))s.bg='auto';if(!s.font)s.font=selFont;
     const d=document.createElement('div');d.className='sc';
-    d.innerHTML=`<div class="row"><select>${Object.keys(LOOKN).map(k=>`<option value="${k}" ${k==s.look?'selected':''}>${LOOKN[k]}</option>`).join('')}</select><input type="number" min="0.5" max="120" step="0.1" value="${s.dur}"><button class="g">মুছুন</button></div><textarea>${s.text.replace(/</g,'&lt;')}</textarea><input value="${s.sub.replace(/"/g,'&quot;')}">`;
-    const [sel,du,del]=d.querySelectorAll('select,input,button'),[ta]=d.querySelectorAll('textarea'),sub=d.querySelectorAll('input')[1];
-    sel.onchange=()=>s.look=sel.value;du.onchange=()=>{s.dur=Math.max(.5,+du.value||6);upd()};
-    ta.oninput=()=>{s.text=ta.value;genScript()};sub.oninput=()=>{s.sub=sub.value;genScript()};
-    del.onclick=()=>{scenes.splice(i,1);refresh()};
+    d.innerHTML=`<div class="row"><select class="lk">${Object.keys(LOOKN).map(k=>`<option value="${k}" ${k==s.look?'selected':''}>${LOOKN[k]}</option>`).join('')}</select><input class="du" type="number" min="0.5" max="120" step="0.1" value="${s.dur}"><button class="g dl">মুছুন</button></div>`+
+      `<div class="row"><select class="fn">${opts(fo,s.font)}</select><select class="bs">${opts(bo,s.bg)}</select><input class="cl" type="color" value="${OKC.test(s.color||'')&&s.color.length==7?s.color:'#ffffff'}" aria-label="লেখার রং"></div>`+
+      `<textarea class="stx">${s.text.replace(/</g,'&lt;')}</textarea><input class="sb" value="${s.sub.replace(/"/g,'&quot;')}">`;
+    const q=c=>d.querySelector(c);
+    const show=()=>{if(!playing){t=sceneStart(i)+Math.min(1,s.dur*.5);draw()}};
+    q('.lk').onchange=e=>{s.look=e.target.value;show()};
+    q('.du').onchange=e=>{s.dur=Math.max(.5,+e.target.value||6);upd()};
+    q('.fn').onchange=e=>{s.font=e.target.value;loadFont(fontOf(s.font)).then(draw);show()};
+    q('.bs').onchange=e=>{s.bg=e.target.value;show()};
+    q('.cl').oninput=e=>{s.color=e.target.value;show()};
+    q('.stx').oninput=e=>{s.text=e.target.value;genScript()};
+    q('.sb').oninput=e=>{s.sub=e.target.value;genScript()};
+    q('.dl').onclick=()=>{scenes.splice(i,1);refresh()};
     L.appendChild(d);
   });upd();genScript();draw();
 }
@@ -195,20 +482,6 @@ function wrap(txt,maxW){
   if(l)out.push(l);return out;
 }
 function seed(n){const x=Math.sin(n*127.1)*43758.5453;return x-Math.floor(x)}
-function bg(look,lt,gt){
-  if(look==='info'){
-    const g=X.createLinearGradient(0,0,W,H);g.addColorStop(0,'#0a2a5e');g.addColorStop(1,'#050b1f');X.fillStyle=g;X.fillRect(0,0,W,H);
-    X.strokeStyle='rgba(76,201,240,.12)';X.lineWidth=2;
-    for(let i=0;i<8;i++){const x=((i*190+gt*30)%(W+200))-100;X.beginPath();X.moveTo(x,0);X.lineTo(x-220,H);X.stroke()}
-  }else if(look==='story'){
-    const g=X.createRadialGradient(W/2,H/2,100,W/2,H/2,H);g.addColorStop(0,'#4a3320');g.addColorStop(1,'#140c06');X.fillStyle=g;X.fillRect(0,0,W,H);
-    for(let i=0;i<30;i++){const x=seed(i)*W,y=(seed(i+50)*H-gt*12*(1+seed(i+9)))%H;X.fillStyle='rgba(255,210,140,.18)';X.beginPath();X.arc(x,(y+H)%H,1.5+seed(i+3)*2,0,7);X.fill()}
-  }else{
-    X.fillStyle='#050000';X.fillRect(0,0,W,H);
-    const g=X.createRadialGradient(W/2,H*.6,50,W/2,H*.6,H);g.addColorStop(0,'rgba(120,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,0)');X.fillStyle=g;X.fillRect(0,0,W,H);
-    for(let i=0;i<7;i++){const x=((seed(i)*W+gt*(15+i*4))%(W+400))-200,y=seed(i+20)*H;const f=X.createRadialGradient(x,y,10,x,y,220);f.addColorStop(0,'rgba(200,200,200,.07)');f.addColorStop(1,'rgba(200,200,200,0)');X.fillStyle=f;X.fillRect(x-220,y-220,440,440)}
-  }
-}
 function draw(){
   X.clearRect(0,0,W,H);
   if(!scenes.length){X.fillStyle='#10131a';X.fillRect(0,0,W,H);X.fillStyle='#97a0b5';X.font=`32px ${FONT}`;X.textAlign='center';X.fillText('scene যোগ করুন',W/2,H/2);return}
@@ -216,20 +489,28 @@ function draw(){
   for(const q of scenes){if(t<acc+q.dur){s=q;lt=t-acc;break}acc+=q.dur;lt=q.dur}
   if(tapMode){s=scenes[tapIdx];lt=Math.max(0,audio.currentTime-tapStarts[tapIdx])}
   const look=s.look,dd=tapMode?1e9:s.dur,fade=Math.min(1,lt/.6)*Math.min(1,(dd-lt)/.5);
-  bg(look,lt,t);
-  let txt=s.text,off=0,col='#fff',sh=0;
-  if(look==='info'){off=(1-Math.min(1,lt/.7))*40;X.fillStyle='#4cc9f0';X.fillRect(120,H/2-150,Math.min(1,lt/.8)*140,8)}
-  if(look==='story'){col='#f5e6c8';txt=[...s.text].slice(0,Math.floor(lt*16)+1).join('')}
-  if(look==='horror'){col='#ececec';sh=lt<.8||Math.sin(t*37)>.93?6:1;if(Math.sin(t*23)>.96)X.globalAlpha=.4}
+  const bk=bgKey(s.bg,look),bd=BGM[bk],isImg=!!CUST[bk],F=fontOf(s.font);
+  drawBG(X,W,H,s.bg,lt,t,look);
+  let txt=s.text,off=0,sh=0;
+  let col=look==='story'?'#f5e6c8':look==='horror'?'#ececec':'#fff';
+  const custom=OKC.test(s.color||'')?s.color:(bd&&bd.txt)||'';
+  if(custom)col=custom;
+  if(look==='info'){off=(1-Math.min(1,lt/.7))*40;X.fillStyle=custom||'#4cc9f0';X.fillRect(120,H/2-150,Math.min(1,lt/.8)*140,8)}
+  if(look==='story'){txt=[...s.text].slice(0,Math.floor(lt*16)+1).join('')}
+  if(look==='horror'){sh=lt<.8||Math.sin(t*37)>.93?6:1;if(Math.sin(t*23)>.96)X.globalAlpha=.4}
   X.save();X.globalAlpha=Math.min(X.globalAlpha,1)*fade;
   X.translate((seed(t*30)-.5)*sh,off+(seed(t*31+1)-.5)*sh);
   X.textAlign=look==='info'?'left':'center';X.textBaseline='middle';X.fillStyle=col;
-  const fs=64,x0=look==='info'?120:W/2;X.font=`700 ${fs}px ${FONT}`;
+  const fs=64,x0=look==='info'?120:W/2;X.font=`${F.w} ${fs}px "${F.fam}",${FB}`;
   if(look==='horror'){X.shadowColor='#b00000';X.shadowBlur=24}
+  else if(!(bd&&bd.txt)&&!custom){X.shadowColor='rgba(0,0,0,.55)';X.shadowBlur=isImg?14:8}
   const lines=wrap(txt,W-260),y0=H/2-(lines.length-1)*fs*.6;
   lines.forEach((l,i)=>X.fillText(l,x0,y0+i*fs*1.25));
   X.shadowBlur=0;
-  if(s.sub){X.font=`400 34px ${FONT}`;X.fillStyle=look==='info'?'#9fd8ef':look==='story'?'#d6b98a':'#a33';
+  if(s.sub){
+    X.font=`${F.w<=400?F.w:400} 34px "${F.fam}",${FB}`;
+    if(custom){X.fillStyle=custom;X.globalAlpha*=.85}
+    else X.fillStyle=look==='info'?'#9fd8ef':look==='story'?'#d6b98a':'#a33';
     X.fillText(s.sub,x0,y0+lines.length*fs*1.25+30)}
   X.restore();X.globalAlpha=1;
   $('bar').firstChild.style.width=(total()?Math.min(100,t/total()*100):0)+'%';
@@ -462,6 +743,7 @@ $('rec').onclick=async()=>{
   if(!scenes.length){alert('আগে scene যোগ করুন');return}
   if(aDur&&Math.abs(aDur-total())>1&&!confirm('ভয়েস ও ভিডিওর সময় মিলছে না। তবুও ভিডিও বানাবেন? (আগে "অটো মেলান" চাপা ভালো)'))return;
   stop();
+  await loadFontsFor(scenes);
   try{await directExport()}
   catch(e){
     if(confirm('সরাসরি ভিডিও তৈরি করা গেল না:\n'+(e&&e.message||e)+'\n\nপুরোনো রেকর্ড পদ্ধতিতে চেষ্টা করবেন? (ভিডিওর সমান সময় লাগবে, স্ক্রিন চালু রাখতে হবে)'))recordExport();
@@ -469,7 +751,15 @@ $('rec').onclick=async()=>{
 };
 function finish(){setTimeout(()=>rec&&rec.stop(),400)}
 
-refresh();
+(async()=>{
+  try{for(const r of await idb.all('imgs')){try{CUST[r.id]={name:r.name,img:await createImageBitmap(r.blob)}}catch(_){}}}catch(_){}
+  try{for(const r of await idb.all('fonts')){try{const fam='UF_'+r.id,ff=new FontFace(fam,await r.blob.arrayBuffer());await ff.load();document.fonts.add(ff);CF.push({id:r.id,name:r.name,fam,w:400,u:1,m:'আমার যোগ করা ফন্ট'})}catch(_){}}}catch(_){}
+  if(!bgOk(selBG))selBG='auto';
+  if(!allFonts().some(f=>f.id===selFont))selFont='noto-sans';
+  renderBG();renderFonts();refresh();
+  loadFont(fontOf(selFont)).then(draw);
+})();
 </script>
+
 </body>
 </html>
