@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build APK
 
 on:
   push:
@@ -13,164 +13,25 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Make app config files
-        run: |
-          mkdir -p www
-          cp index.html www/index.html
-          cat > package.json <<'JSON'
-          {
-            "name": "motion-maker",
-            "version": "1.0.0",
-            "private": true,
-            "dependencies": {
-              "@capacitor/android": "^7.0.0",
-              "@capacitor/cli": "^7.0.0",
-              "@capacitor/core": "^7.0.0",
-              "@capacitor/filesystem": "^7.0.0",
-              "@capacitor/share": "^7.0.0",
-              "mediabunny": "^1.50.0",
-              "@mediabunny/aac-encoder": "^1.50.0"
-            }
-          }
-          JSON
-          cat > capacitor.config.json <<'JSON'
-          {
-            "appId": "com.motionmaker.app",
-            "appName": "Motion Maker",
-            "webDir": "www"
-          }
-          JSON
+      - name: Install dependencies
+        run: npm install
 
-      - name: Install packages
-        run: |
-          npm install
-          B=node_modules/mediabunny/dist/bundles
-          A=node_modules/@mediabunny/aac-encoder/dist/bundles
-          echo "== mediabunny files =="; ls $B || true
-          echo "== aac encoder files =="; ls $A || true
-          cp "$(ls $B/mediabunny*.cjs | grep -v min | head -1)" www/mediabunny.js || echo "WARNING: mediabunny.js copy failed"
-          cp "$(ls $A/*.cjs | grep -v min | head -1)" www/mediabunny-aac-encoder.js || echo "WARNING: aac encoder copy failed"
-          ls -la www
+      - name: Sync web files into Android project
+        run: npx cap sync android
 
-      - name: Create Android project
-        run: |
-          npx cap add android
-          M=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application android:requestLegacyExternalStorage="true"|' $M
-          grep -n "application\|WRITE_EXTERNAL" $M
-          J=android/app/src/main/java/com/motionmaker/app
-          cat > $J/MediaSaverPlugin.java <<'JAVA'
-          package com.motionmaker.app;
-
-          import android.content.ContentResolver;
-          import android.content.ContentValues;
-          import android.media.MediaScannerConnection;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Environment;
-          import android.provider.MediaStore;
-          import com.getcapacitor.JSObject;
-          import com.getcapacitor.Plugin;
-          import com.getcapacitor.PluginCall;
-          import com.getcapacitor.PluginMethod;
-          import com.getcapacitor.annotation.CapacitorPlugin;
-          import java.io.File;
-          import java.io.FileInputStream;
-          import java.io.InputStream;
-          import java.io.OutputStream;
-
-          @CapacitorPlugin(name = "MediaSaver")
-          public class MediaSaverPlugin extends Plugin {
-            private void copy(InputStream in, OutputStream out) throws Exception {
-              byte[] buf = new byte[1 << 16];
-              int n;
-              while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-              out.flush();
-            }
-
-            @PluginMethod
-            public void saveVideo(PluginCall call) {
-              String path = call.getString("path");
-              String name = call.getString("name");
-              String mime = call.getString("mime", "video/mp4");
-              if (path == null || name == null) {
-                call.reject("path or name missing");
-                return;
-              }
-              try {
-                File src = new File(path);
-                ContentResolver cr = getContext().getContentResolver();
-                Uri out;
-                if (Build.VERSION.SDK_INT >= 29) {
-                  ContentValues v = new ContentValues();
-                  v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
-                  v.put(MediaStore.Video.Media.MIME_TYPE, mime);
-                  v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/MotionMaker");
-                  v.put(MediaStore.Video.Media.IS_PENDING, 1);
-                  out = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
-                  if (out == null) throw new Exception("MediaStore insert failed");
-                  InputStream in = new FileInputStream(src);
-                  OutputStream os = cr.openOutputStream(out);
-                  if (os == null) throw new Exception("cannot open output");
-                  copy(in, os);
-                  os.close();
-                  in.close();
-                  ContentValues d = new ContentValues();
-                  d.put(MediaStore.Video.Media.IS_PENDING, 0);
-                  cr.update(out, d, null, null);
-                } else {
-                  File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "MotionMaker");
-                  dir.mkdirs();
-                  File dst = new File(dir, name);
-                  InputStream in = new FileInputStream(src);
-                  OutputStream os = new java.io.FileOutputStream(dst);
-                  copy(in, os);
-                  os.close();
-                  in.close();
-                  MediaScannerConnection.scanFile(getContext(), new String[] { dst.getAbsolutePath() }, new String[] { mime }, null);
-                  out = Uri.fromFile(dst);
-                }
-                JSObject r = new JSObject();
-                r.put("uri", out.toString());
-                call.resolve(r);
-              } catch (Exception e) {
-                call.reject(String.valueOf(e.getMessage()));
-              }
-            }
-          }
-          JAVA
-          cat > $J/MainActivity.java <<'JAVA'
-          package com.motionmaker.app;
-
-          import android.os.Bundle;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-            @Override
-            public void onCreate(Bundle savedInstanceState) {
-              registerPlugin(MediaSaverPlugin.class);
-              super.onCreate(savedInstanceState);
-            }
-          }
-          JAVA
-          ls $J
-          npx cap sync android
-
-      - name: Build APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: motion-maker-apk
+          name: app-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
