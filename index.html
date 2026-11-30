@@ -70,9 +70,12 @@ a.ln{color:var(--ac)}
 <div id="tapNext" class="mu"></div>
 <div class="row"><button id="tapBtn">পরের scene ▶</button><button class="g" id="tapX">বাতিল</button></div>
 </div>
-<div class="row"><button id="rec">ভিডিও export (রেকর্ড হবে)</button></div>
-<div class="row"><button id="dl" hidden>⬇ ভিডিও ডাউনলোড / সেভ করুন</button></div>
-<small>export চলার সময় স্ক্রিন চালু রাখুন। ভিডিওর সমান সময় লাগবে।</small>
+<label class="mu">ভিডিও ফরম্যাট</label>
+<select id="vf"><option value="mp4">MP4 (সব জায়গায় চলে, সুপারিশ)</option><option value="webm">WebM</option></select>
+<div class="row"><button id="rec">ভিডিও তৈরি করে সেভ করুন</button></div>
+<div class="row"><button id="dl" hidden>⬇ গ্যালারিতে সেভ</button></div>
+<div class="row"><button class="g" id="dl2" hidden>↗ শেয়ার করুন</button></div>
+<small>ভিডিও সরাসরি ফাইল হিসেবে তৈরি হয়, রেকর্ড হয় না, তাই দ্রুত হয়। তৈরির সময় অ্যাপ খোলা রাখুন। শেষে ভিডিও ও ভয়েস একসাথে গ্যালারিতে সেভ হবে।</small>
 </section>
 
 <section>
@@ -92,9 +95,12 @@ a.ln{color:var(--ac)}
 <div id="list"></div>
 </section>
 
+<script src="mediabunny.js"></script>
+<script src="mediabunny-aac-encoder.js"></script>
 <script>
 const W=1280,H=720,C=document.getElementById('c'),X=C.getContext('2d'),$=id=>document.getElementById(id);
 const FONT='"Noto Sans Bengali","Hind Siliguri","Kalpurush",sans-serif';
+let exporting=false,expT0=0,expSrc=null,expAudio=false;
 let scenes=[],t=0,playing=false,last=0,rec=null,chunks=[],actx=null,adest=null,asrc=null;
 const audio=new Audio();
 const total=()=>scenes.reduce((a,s)=>a+s.dur,0);
@@ -233,7 +239,7 @@ function draw(){
 function loop(now){
   if(!playing)return;
   // voice থাকলে voice-এর সময়ই মূল ঘড়ি, তাই কখনো আলাদা হয়ে যাবে না
-  if(audio.src&&!audio.paused&&!audio.ended&&audio.readyState>2)t=audio.currentTime;else t+=(now-last)/1000;
+  if(exporting&&expAudio)t=actx.currentTime-expT0;else if(audio.src&&!exporting&&!audio.paused&&!audio.ended&&audio.readyState>2)t=audio.currentTime;else t+=(now-last)/1000;
   last=now;
   if(t>=total()){t=total();stop();draw();if(rec)finish();return}
   draw();requestAnimationFrame(loop);
@@ -242,7 +248,7 @@ function start(){
   if(!scenes.length||tapMode)return;
   if(t>=total())t=0;
   playing=true;last=performance.now();$('play').textContent='থামান';
-  if(audio.src){audio.currentTime=t;audio.play().catch(()=>{})}
+  if(audio.src&&!exporting){audio.currentTime=t;audio.play().catch(()=>{})}
   requestAnimationFrame(loop);
 }
 function stop(){playing=false;$('play').textContent='চালান';audio.pause()}
@@ -306,48 +312,161 @@ audio.onended=()=>{
 };
 
 // ---------- export ----------
-let lastVid=null;
-// ফাইল সেভ: অ্যান্ড্রয়েড অ্যাপে শেয়ার/সেভ মেনু, ব্রাউজারে সরাসরি ডাউনলোড
-async function saveFile(blob,name){
+// ফাইল সেভ: অ্যান্ড্রয়েডে সরাসরি Documents/MotionMaker ফোল্ডারে, না হলে শেয়ার মেনু; ব্রাউজারে সরাসরি ডাউনলোড
+const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())};
+async function writeBlob(P,blob,path,dir){
+  const CH=3*1024*1024;let first=true;
+  for(let o=0;o<blob.size;o+=CH){
+    const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob.slice(o,o+CH))});
+    if(first){await P.Filesystem.writeFile({path,data:b64,directory:dir,recursive:true});first=false}
+    else await P.Filesystem.appendFile({path,data:b64,directory:dir});
+  }
+}
+function plug(cap,n){try{if(cap.Plugins&&cap.Plugins[n])return cap.Plugins[n];return cap.registerPlugin?cap.registerPlugin(n):null}catch(_){return null}}
+async function saveFile(blob,name,share){
   const cap=window.Capacitor,P=cap&&cap.Plugins;
-  if(cap&&cap.isNativePlatform&&cap.isNativePlatform()&&P&&P.Filesystem&&P.Share){
+  if(cap&&cap.isNativePlatform&&cap.isNativePlatform()&&P&&P.Filesystem){
+    const dot=name.lastIndexOf('.'),fn=name.slice(0,dot)+'-'+stamp()+name.slice(dot);
+    const MS=plug(cap,'MediaSaver');
+    if(!share&&MS&&/^video\//.test(blob.type)){
+      try{
+        try{await P.Filesystem.requestPermissions()}catch(_){}
+        await writeBlob(P,blob,fn,'CACHE');
+        const u=await P.Filesystem.getUri({path:fn,directory:'CACHE'});
+        await MS.saveVideo({path:decodeURIComponent(u.uri.replace(/^file:\/\//,'')),name:fn,mime:/mp4/.test(blob.type)?'video/mp4':'video/webm'});
+        try{await P.Filesystem.deleteFile({path:fn,directory:'CACHE'})}catch(_){}
+        alert('গ্যালারিতে সেভ হয়েছে ✓\nগ্যালারি বা ফটো অ্যাপে Movies → MotionMaker অ্যালবামে ভিডিওটি পাবেন।');
+        return;
+      }catch(e){alert('গ্যালারিতে সেভ করা গেল না, অন্যভাবে চেষ্টা হচ্ছে।\n'+(e&&e.message||e))}
+    }
+    if(!share){
+      try{
+        try{await P.Filesystem.requestPermissions()}catch(_){}
+        await writeBlob(P,blob,'MotionMaker/'+fn,'DOCUMENTS');
+        alert('সেভ হয়েছে ✓\nফোনের Files অ্যাপে Documents → MotionMaker ফোল্ডারে: '+fn);
+        return;
+      }catch(e){alert('সরাসরি সেভ করা গেল না, শেয়ার মেনু খুলছে।\n'+(e&&e.message||e))}
+    }
     try{
-      const CH=3*1024*1024;let first=true;
-      for(let o=0;o<blob.size;o+=CH){
-        const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob.slice(o,o+CH))});
-        if(first){await P.Filesystem.writeFile({path:name,data:b64,directory:'CACHE'});first=false}
-        else await P.Filesystem.appendFile({path:name,data:b64,directory:'CACHE'});
-      }
-      const u=await P.Filesystem.getUri({path:name,directory:'CACHE'});
-      await P.Share.share({title:name,url:u.uri,dialogTitle:'সেভ বা শেয়ার করুন'});
+      await writeBlob(P,blob,fn,'CACHE');
+      const u=await P.Filesystem.getUri({path:fn,directory:'CACHE'});
+      await P.Share.share({title:fn,url:u.uri,dialogTitle:'সেভ বা শেয়ার করুন'});
     }catch(e){alert('সেভ করা গেল না: '+(e&&e.message||e))}
     return;
   }
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
 }
-$('rec').onclick=()=>{
-  if(rec){return}
+let lastVid=null;
+async function recordExport(){
+  if(rec||exporting)return;
   if(!scenes.length){alert('আগে scene যোগ করুন');return}
   if(!window.MediaRecorder){alert('এই ব্রাউজারে export চলবে না');return}
-  const cs=C.captureStream(30),tracks=[...cs.getVideoTracks()];
+  stop();exporting=true;expAudio=false;expSrc=null;
+  const btn=$('rec'),RESET='ভিডিও তৈরি করে সেভ করুন';
+  btn.textContent='প্রস্তুত হচ্ছে…';
+  const tracks=[...C.captureStream(30).getVideoTracks()];
   if(audio.src){
     try{
-      if(!actx){actx=new AudioContext();adest=actx.createMediaStreamDestination();asrc=actx.createMediaElementSource(audio);asrc.connect(adest);asrc.connect(actx.destination)}
-      actx.resume();tracks.push(...adest.stream.getAudioTracks());
-    }catch(e){console.log(e)}
+      if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+      await actx.resume();
+      const buf=await actx.decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
+      adest=actx.createMediaStreamDestination();
+      expSrc=actx.createBufferSource();expSrc.buffer=buf;expSrc.connect(adest);
+      tracks.push(...adest.stream.getAudioTracks());expAudio=true;
+    }catch(e){exporting=false;btn.textContent=RESET;alert('ভয়েস প্রস্তুত করা গেল না: '+(e&&e.message||e));return}
   }
-  const mt=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
-  chunks=[];rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mt,videoBitsPerSecond:6e6});
+  const list=$('vf').value==='mp4'
+    ?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4']
+    :['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  const mt=[...list,'video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  chunks=[];
+  try{rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mt,videoBitsPerSecond:6e6,audioBitsPerSecond:128000})}
+  catch(e){exporting=false;rec=null;btn.textContent=RESET;alert('রেকর্ডার চালু হলো না: '+(e&&e.message||e));return}
   rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  rec.onerror=()=>{exporting=false};
   rec.onstop=()=>{
+    try{expSrc&&expSrc.stop()}catch(_){}
+    exporting=false;
     const ext=rec.mimeType.includes('mp4')?'mp4':'webm',blob=new Blob(chunks,{type:rec.mimeType});
-    rec=null;$('rec').textContent='ভিডিও export (রেকর্ড হবে)';
-    lastVid={blob,name:'video.'+ext};$('dl').hidden=false;$('dl').textContent='⬇ ভিডিও ডাউনলোড / সেভ করুন ('+(blob.size/1048576).toFixed(1)+' MB)';
-    saveFile(lastVid.blob,lastVid.name);
+    rec=null;btn.textContent=RESET;
+    lastVid={blob,name:'video.'+ext};
+    $('dl').hidden=false;$('dl2').hidden=false;
+    $('dl').textContent='⬇ গ্যালারিতে সেভ ('+ext.toUpperCase()+' · '+(blob.size/1048576).toFixed(1)+' MB · '+(expAudio?'ভয়েস সহ':'ভয়েস ছাড়া')+')';
+    saveFile(blob,lastVid.name);
   };
-  $('dl').hidden=true;t=0;rec.start(1000);$('rec').textContent='রেকর্ড হচ্ছে…';start();
-};
+  $('dl').hidden=true;$('dl2').hidden=true;
+  t=0;rec.start(1000);
+  expT0=actx?actx.currentTime:0;
+  if(expSrc)expSrc.start();
+  btn.textContent='রেকর্ড হচ্ছে…';start();
+}
 $('dl').onclick=()=>{if(lastVid)saveFile(lastVid.blob,lastVid.name)};
+$('dl2').onclick=()=>{if(lastVid)saveFile(lastVid.blob,lastVid.name,true)};
+// ---------- সরাসরি ভিডিও ফাইল তৈরি (রেকর্ড নয়) ----------
+function videoReady(blob,ext,withAudio){
+  lastVid={blob,name:'video.'+ext};
+  $('dl').hidden=false;$('dl2').hidden=false;
+  $('dl').textContent='⬇ গ্যালারিতে সেভ ('+ext.toUpperCase()+' · '+(blob.size/1048576).toFixed(1)+' MB · '+(withAudio?'ভয়েস সহ':'ভয়েস ছাড়া')+')';
+  return saveFile(blob,lastVid.name);
+}
+async function directExport(){
+  const MB=window.Mediabunny;
+  if(!MB)throw new Error('ভিডিও তৈরির লাইব্রেরি লোড হয়নি');
+  const {Output,Mp4OutputFormat,WebMOutputFormat,BufferTarget,CanvasSource,AudioBufferSource,canEncodeAudio,canEncodeVideo}=MB;
+  const Q=b=>MB.Quality?new MB.Quality({bitrate:b}):b;
+  const btn=$('rec'),RESET='ভিডিও তৈরি করে সেভ করুন',FPS=30,hasAudio=!!audio.src;
+  exporting=true;btn.disabled=true;btn.textContent='প্রস্তুত হচ্ছে…';
+  $('dl').hidden=true;$('dl2').hidden=true;
+  try{
+    let mp4=$('vf').value==='mp4';
+    if(mp4&&!(await canEncodeVideo('avc')))mp4=false;
+    if(hasAudio&&mp4&&!(await canEncodeAudio('aac'))){
+      const AE=window.MediabunnyAacEncoder;
+      if(AE&&AE.registerAacEncoder){try{AE.registerAacEncoder()}catch(_){}}
+      if(!(await canEncodeAudio('aac')))mp4=false;
+    }
+    const vcodec=mp4?'avc':((await canEncodeVideo('vp9'))?'vp9':'vp8');
+    if(!mp4&&!(await canEncodeVideo(vcodec)))throw new Error('এই ফোনে ভিডিও এনকোডার পাওয়া গেল না');
+    const output=new Output({format:mp4?new Mp4OutputFormat():new WebMOutputFormat(),target:new BufferTarget()});
+    const vs=new CanvasSource(C,{codec:vcodec,quality:Q(4e6)});
+    output.addVideoTrack(vs,{frameRate:FPS});
+    let as=null,buf=null;
+    if(hasAudio){
+      if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+      buf=await actx.decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
+      as=new AudioBufferSource({codec:mp4?'aac':'opus',quality:Q(128e3)});
+      output.addAudioTrack(as);
+    }
+    await output.start();
+    if(as){btn.textContent='ভয়েস যোগ হচ্ছে…';await as.add(buf);try{as.close()}catch(_){}}
+    const N=Math.max(1,Math.round(total()*FPS));
+    for(let i=0;i<N;i++){
+      t=i/FPS;draw();
+      await vs.add(i/FPS,1/FPS);
+      if(i%15===0){btn.textContent='ভিডিও তৈরি হচ্ছে… '+Math.round(i/N*100)+'%';await new Promise(r=>setTimeout(r,0))}
+    }
+    try{vs.close()}catch(_){}
+    btn.textContent='ফাইল বানানো হচ্ছে…';
+    await output.finalize();
+    const ext=mp4?'mp4':'webm',blob=new Blob([output.target.buffer],{type:mp4?'video/mp4':'video/webm'});
+    t=0;draw();
+    exporting=false;btn.disabled=false;btn.textContent=RESET;
+    await videoReady(blob,ext,hasAudio);
+  }catch(e){
+    exporting=false;btn.disabled=false;btn.textContent=RESET;t=0;draw();
+    throw e;
+  }
+}
+$('rec').onclick=async()=>{
+  if(rec||exporting)return;
+  if(!scenes.length){alert('আগে scene যোগ করুন');return}
+  if(aDur&&Math.abs(aDur-total())>1&&!confirm('ভয়েস ও ভিডিওর সময় মিলছে না। তবুও ভিডিও বানাবেন? (আগে "অটো মেলান" চাপা ভালো)'))return;
+  stop();
+  try{await directExport()}
+  catch(e){
+    if(confirm('সরাসরি ভিডিও তৈরি করা গেল না:\n'+(e&&e.message||e)+'\n\nপুরোনো রেকর্ড পদ্ধতিতে চেষ্টা করবেন? (ভিডিওর সমান সময় লাগবে, স্ক্রিন চালু রাখতে হবে)'))recordExport();
+  }
+};
 function finish(){setTimeout(()=>rec&&rec.stop(),400)}
 
 refresh();
