@@ -34,7 +34,9 @@ jobs:
               "@capacitor/cli": "^7.0.0",
               "@capacitor/core": "^7.0.0",
               "@capacitor/filesystem": "^7.0.0",
-              "@capacitor/share": "^7.0.0"
+              "@capacitor/share": "^7.0.0",
+              "mediabunny": "^1.50.0",
+              "@mediabunny/aac-encoder": "^1.50.0"
             }
           }
           JSON
@@ -47,7 +49,15 @@ jobs:
           JSON
 
       - name: Install packages
-        run: npm install
+        run: |
+          npm install
+          B=node_modules/mediabunny/dist/bundles
+          A=node_modules/@mediabunny/aac-encoder/dist/bundles
+          echo "== mediabunny files =="; ls $B || true
+          echo "== aac encoder files =="; ls $A || true
+          cp "$(ls $B/mediabunny*.cjs | grep -v min | head -1)" www/mediabunny.js || echo "WARNING: mediabunny.js copy failed"
+          cp "$(ls $A/*.cjs | grep -v min | head -1)" www/mediabunny-aac-encoder.js || echo "WARNING: aac encoder copy failed"
+          ls -la www
 
       - name: Create Android project
         run: |
